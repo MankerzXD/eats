@@ -20,6 +20,8 @@ import {
   ExternalLink,
   ChevronDown,
   Layers,
+  GripVertical,
+  CheckCircle2,
 } from 'lucide-react';
 import { Order, OrderStatus, Branch } from '@/types/database';
 import { formatCurrency, formatOrderNumber, isValidUUID } from '@/lib/utils/format';
@@ -40,6 +42,8 @@ function StaffKdsContent() {
   const [showBranchModal, setShowBranchModal] = useState<boolean>(false);
   const [filterType, setFilterType] = useState<string>('all');
   const [audioEnabled, setAudioEnabled] = useState(true);
+  const [draggedOrderId, setDraggedOrderId] = useState<string | null>(null);
+  const [dragOverColumn, setDragOverColumn] = useState<'pending' | 'preparing' | 'ready' | 'delivered' | null>(null);
 
   // Load branches & orders & subscribe to Supabase Realtime
   useEffect(() => {
@@ -192,6 +196,59 @@ function StaffKdsContent() {
     }
   };
 
+  // Drag & Drop handlers for moving orders between KDS columns
+  const handleDragStart = (e: React.DragEvent, orderId: string) => {
+    setDraggedOrderId(orderId);
+    e.dataTransfer.setData('text/plain', orderId);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragEnd = () => {
+    setDraggedOrderId(null);
+    setDragOverColumn(null);
+  };
+
+  const handleDragOver = (e: React.DragEvent, columnKey: 'pending' | 'preparing' | 'ready' | 'delivered') => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverColumn !== columnKey) {
+      setDragOverColumn(columnKey);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent, columnKey: 'pending' | 'preparing' | 'ready' | 'delivered') => {
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    if (dragOverColumn === columnKey) {
+      setDragOverColumn(null);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent, targetColumn: 'pending' | 'preparing' | 'ready' | 'delivered') => {
+    e.preventDefault();
+    setDragOverColumn(null);
+    const orderId = e.dataTransfer.getData('text/plain') || draggedOrderId;
+    if (!orderId) return;
+
+    const order = orders.find((o) => o.id === orderId);
+    if (!order) return;
+
+    let nextStatus: OrderStatus = 'pending';
+    if (targetColumn === 'pending') {
+      nextStatus = 'pending';
+    } else if (targetColumn === 'preparing') {
+      nextStatus = 'preparing';
+    } else if (targetColumn === 'ready') {
+      nextStatus = order.order_type === 'delivery' ? 'waiting_delivery' : 'ready';
+    } else if (targetColumn === 'delivered') {
+      nextStatus = 'delivered';
+    }
+
+    setDraggedOrderId(null);
+    if (order.status === nextStatus) return;
+
+    await advanceOrderStatus(order, nextStatus);
+  };
+
   // Filter orders by selected branch (if branch chosen)
   const branchFilteredOrders = orders.filter((o) => {
     if (!selectedBranchId || selectedBranchId === 'all') return true;
@@ -310,6 +367,10 @@ function StaffKdsContent() {
         </div>
 
         <div className="flex items-center gap-3">
+          <div className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900/90 border border-zinc-800 text-xs text-zinc-400">
+            <GripVertical className="w-3.5 h-3.5 text-accent animate-pulse" />
+            <span>Arrastrar y soltar activado</span>
+          </div>
           <Link
             href={`/${negocio}/admin`}
             className="text-xs text-zinc-400 hover:text-white transition px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800"
@@ -326,10 +387,19 @@ function StaffKdsContent() {
         </div>
       </header>
 
-      {/* Kanban Board Columns (Desktop-first) */}
+      {/* Kanban Board Columns (Desktop-first) with Drag & Drop */}
       <main className="flex-1 p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-5 overflow-x-auto">
         {/* Column 1: Pendientes */}
-        <div className="bg-[#121215] border border-zinc-800/90 rounded-3xl flex flex-col max-h-[calc(100vh-5rem)] overflow-hidden shadow-2xl">
+        <div
+          onDragOver={(e) => handleDragOver(e, 'pending')}
+          onDragLeave={(e) => handleDragLeave(e, 'pending')}
+          onDrop={(e) => handleDrop(e, 'pending')}
+          className={`bg-[#121215] border rounded-3xl flex flex-col max-h-[calc(100vh-5rem)] overflow-hidden shadow-2xl transition-all duration-200 ${
+            dragOverColumn === 'pending'
+              ? 'border-zinc-400 ring-2 ring-zinc-400/40 bg-zinc-900/60 shadow-zinc-900/50'
+              : 'border-zinc-800/90'
+          }`}
+        >
           <div className="p-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/50">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-zinc-400 animate-pulse" />
@@ -337,14 +407,26 @@ function StaffKdsContent() {
                 Pendientes
               </h2>
             </div>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-zinc-800 text-zinc-300">
-              {pendingOrders.length}
-            </span>
+            <div className="flex items-center gap-2">
+              {draggedOrderId && (
+                <span className="text-[10px] font-semibold text-zinc-400 animate-pulse">
+                  Soltar aquí
+                </span>
+              )}
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-zinc-800 text-zinc-300">
+                {pendingOrders.length}
+              </span>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {dragOverColumn === 'pending' && (
+              <div className="border-2 border-dashed border-zinc-500 bg-zinc-800/40 rounded-2xl p-4 text-center text-xs font-semibold text-zinc-300 animate-pulse">
+                Soltar para mover a Pendientes
+              </div>
+            )}
             {pendingOrders.length === 0 ? (
-              <div className="text-center py-12 text-zinc-600 text-xs">
+              <div className="text-center py-12 text-zinc-600 text-xs border border-dashed border-zinc-800/60 rounded-2xl p-6">
                 Sin pedidos pendientes de aceptación
               </div>
             ) : (
@@ -352,6 +434,9 @@ function StaffKdsContent() {
                 <KdsOrderCard
                   key={order.id}
                   order={order}
+                  isDragging={draggedOrderId === order.id}
+                  onDragStart={(e) => handleDragStart(e, order.id)}
+                  onDragEnd={handleDragEnd}
                   elapsedMinutes={getElapsedTimeMinutes(order.created_at)}
                   branchName={selectedBranchId === 'all' ? branches.find((b) => b.id === order.branch_id)?.name : undefined}
                   actionButton={
@@ -370,7 +455,16 @@ function StaffKdsContent() {
         </div>
 
         {/* Column 2: En Preparación */}
-        <div className="bg-[#121215] border border-zinc-800/90 rounded-3xl flex flex-col max-h-[calc(100vh-5rem)] overflow-hidden shadow-2xl">
+        <div
+          onDragOver={(e) => handleDragOver(e, 'preparing')}
+          onDragLeave={(e) => handleDragLeave(e, 'preparing')}
+          onDrop={(e) => handleDrop(e, 'preparing')}
+          className={`bg-[#121215] border rounded-3xl flex flex-col max-h-[calc(100vh-5rem)] overflow-hidden shadow-2xl transition-all duration-200 ${
+            dragOverColumn === 'preparing'
+              ? 'border-amber-400 ring-2 ring-amber-400/40 bg-amber-950/20 shadow-amber-950/40'
+              : 'border-zinc-800/90'
+          }`}
+        >
           <div className="p-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/50">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
@@ -378,14 +472,26 @@ function StaffKdsContent() {
                 En Cocina / Preparación
               </h2>
             </div>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-              {preparingOrders.length}
-            </span>
+            <div className="flex items-center gap-2">
+              {draggedOrderId && (
+                <span className="text-[10px] font-semibold text-amber-400 animate-pulse">
+                  Soltar aquí
+                </span>
+              )}
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                {preparingOrders.length}
+              </span>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {dragOverColumn === 'preparing' && (
+              <div className="border-2 border-dashed border-amber-500/80 bg-amber-500/10 rounded-2xl p-4 text-center text-xs font-semibold text-amber-300 animate-pulse">
+                Soltar para mover a En Preparación
+              </div>
+            )}
             {preparingOrders.length === 0 ? (
-              <div className="text-center py-12 text-zinc-600 text-xs">
+              <div className="text-center py-12 text-zinc-600 text-xs border border-dashed border-zinc-800/60 rounded-2xl p-6">
                 La cocina está al día. No hay pedidos marchando.
               </div>
             ) : (
@@ -393,6 +499,9 @@ function StaffKdsContent() {
                 <KdsOrderCard
                   key={order.id}
                   order={order}
+                  isDragging={draggedOrderId === order.id}
+                  onDragStart={(e) => handleDragStart(e, order.id)}
+                  onDragEnd={handleDragEnd}
                   elapsedMinutes={getElapsedTimeMinutes(order.created_at)}
                   branchName={selectedBranchId === 'all' ? branches.find((b) => b.id === order.branch_id)?.name : undefined}
                   actionButton={
@@ -423,7 +532,16 @@ function StaffKdsContent() {
         </div>
 
         {/* Column 3: Listos / Esperando Delivery */}
-        <div className="bg-[#121215] border border-zinc-800/90 rounded-3xl flex flex-col max-h-[calc(100vh-5rem)] overflow-hidden shadow-2xl">
+        <div
+          onDragOver={(e) => handleDragOver(e, 'ready')}
+          onDragLeave={(e) => handleDragLeave(e, 'ready')}
+          onDrop={(e) => handleDrop(e, 'ready')}
+          className={`bg-[#121215] border rounded-3xl flex flex-col max-h-[calc(100vh-5rem)] overflow-hidden shadow-2xl transition-all duration-200 ${
+            dragOverColumn === 'ready'
+              ? 'border-emerald-400 ring-2 ring-emerald-400/40 bg-emerald-950/20 shadow-emerald-950/40'
+              : 'border-zinc-800/90'
+          }`}
+        >
           <div className="p-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/50">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -431,14 +549,26 @@ function StaffKdsContent() {
                 Listos / Esperando Delivery
               </h2>
             </div>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              {readyOrders.length}
-            </span>
+            <div className="flex items-center gap-2">
+              {draggedOrderId && (
+                <span className="text-[10px] font-semibold text-emerald-400 animate-pulse">
+                  Soltar aquí
+                </span>
+              )}
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                {readyOrders.length}
+              </span>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {dragOverColumn === 'ready' && (
+              <div className="border-2 border-dashed border-emerald-500/80 bg-emerald-500/10 rounded-2xl p-4 text-center text-xs font-semibold text-emerald-300 animate-pulse">
+                Soltar para mover a Listos para Entrega
+              </div>
+            )}
             {readyOrders.length === 0 ? (
-              <div className="text-center py-12 text-zinc-600 text-xs">
+              <div className="text-center py-12 text-zinc-600 text-xs border border-dashed border-zinc-800/60 rounded-2xl p-6">
                 No hay pedidos en espera de cadete
               </div>
             ) : (
@@ -446,6 +576,9 @@ function StaffKdsContent() {
                 <KdsOrderCard
                   key={order.id}
                   order={order}
+                  isDragging={draggedOrderId === order.id}
+                  onDragStart={(e) => handleDragStart(e, order.id)}
+                  onDragEnd={handleDragEnd}
                   elapsedMinutes={getElapsedTimeMinutes(order.created_at)}
                   branchName={selectedBranchId === 'all' ? branches.find((b) => b.id === order.branch_id)?.name : undefined}
                   actionButton={
@@ -469,6 +602,27 @@ function StaffKdsContent() {
           </div>
         </div>
       </main>
+
+      {/* Floating Drop Zone to Finish / Mark as Delivered while Dragging */}
+      {draggedOrderId && (
+        <div className="px-4 sm:px-6 pb-4 animate-in fade-in slide-in-from-bottom-2 duration-150">
+          <div
+            onDragOver={(e) => handleDragOver(e, 'delivered')}
+            onDragLeave={(e) => handleDragLeave(e, 'delivered')}
+            onDrop={(e) => handleDrop(e, 'delivered')}
+            className={`p-4 rounded-2xl border-2 border-dashed transition-all flex items-center justify-center gap-3 cursor-pointer ${
+              dragOverColumn === 'delivered'
+                ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200 scale-[1.01] shadow-2xl shadow-emerald-950/50'
+                : 'border-zinc-700 bg-zinc-900/90 text-zinc-400 hover:border-emerald-500/60 hover:text-emerald-300'
+            }`}
+          >
+            <CheckCircle2 className="w-5 h-5 text-emerald-400 animate-bounce" />
+            <span className="text-xs font-bold uppercase tracking-wider">
+              Soltar aquí para marcar como ENTREGADO / COMPLETADO
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Multi-Branch KDS Selector Modal */}
       {showBranchModal && branches.length > 1 && (
@@ -603,11 +757,17 @@ function KdsOrderCard({
   elapsedMinutes,
   actionButton,
   branchName,
+  isDragging,
+  onDragStart,
+  onDragEnd,
 }: {
   order: Order;
   elapsedMinutes: number;
   actionButton: React.ReactNode;
   branchName?: string;
+  isDragging?: boolean;
+  onDragStart?: (e: React.DragEvent) => void;
+  onDragEnd?: (e: React.DragEvent) => void;
 }) {
   // Modality Badge Styling
   const getModalityBadge = () => {
@@ -637,16 +797,26 @@ function KdsOrderCard({
 
   return (
     <div
-      className={`bg-[#18181B] border rounded-2xl p-4 space-y-3.5 shadow-lg transition ${
-        isUrgent ? 'border-red-500/50 shadow-red-950/20' : 'border-zinc-800 hover:border-zinc-700'
+      draggable={true}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      className={`bg-[#18181B] border rounded-2xl p-4 space-y-3.5 shadow-lg transition-all duration-150 cursor-grab active:cursor-grabbing select-none ${
+        isDragging
+          ? 'opacity-35 scale-[0.98] border-dashed border-accent ring-2 ring-accent/30 shadow-2xl'
+          : isUrgent
+          ? 'border-red-500/50 shadow-red-950/20 hover:border-red-500/80 hover:scale-[1.01]'
+          : 'border-zinc-800 hover:border-zinc-700 hover:shadow-xl hover:scale-[1.01]'
       }`}
     >
-      {/* Header: Order Number & Modality & Time */}
+      {/* Header: Order Number & Modality & Time & Drag Grip */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className="text-base font-black text-white font-mono">
-            {formatOrderNumber(order.order_number)}
-          </span>
+          <div className="flex items-center gap-1 text-zinc-500 hover:text-accent transition-colors" title="Arrastrar pedido">
+            <GripVertical className="w-4 h-4 text-zinc-500 group-hover:text-accent flex-shrink-0" />
+            <span className="text-base font-black text-white font-mono">
+              {formatOrderNumber(order.order_number)}
+            </span>
+          </div>
           {getModalityBadge()}
           {branchName && (
             <span className="hidden sm:inline-flex items-center gap-1 text-[10px] text-zinc-400 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded-full font-medium">
@@ -677,6 +847,8 @@ function KdsOrderCard({
             href={getGoogleMapsUrl(order.delivery_address, order.delivery_lat, order.delivery_lng)}
             target="_blank"
             rel="noopener noreferrer"
+            onDragStart={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
             className="text-[11px] text-zinc-400 hover:text-accent truncate mt-1 flex items-center gap-1 group underline decoration-zinc-700 hover:decoration-accent transition"
             title="Tocar para ver ubicación en Google Maps"
           >
@@ -744,7 +916,13 @@ function KdsOrderCard({
       </div>
 
       {/* Action Button */}
-      <div className="pt-1">{actionButton}</div>
+      <div
+        className="pt-1"
+        onDragStart={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        {actionButton}
+      </div>
     </div>
   );
 }
