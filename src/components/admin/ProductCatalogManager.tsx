@@ -1,0 +1,764 @@
+'use client';
+
+import React, { useState } from 'react';
+import Image from 'next/image';
+import {
+  Plus,
+  Edit2,
+  Trash2,
+  Upload,
+  Eye,
+  EyeOff,
+  CheckCircle,
+  XCircle,
+  Layers,
+  Sparkles,
+  Utensils,
+} from 'lucide-react';
+import { Product, Category, Branch, BranchProduct, ModifierGroup } from '@/types/database';
+import { formatCurrency } from '@/lib/utils/format';
+import { compressProductImage } from '@/lib/utils/compressImage';
+import { createClient } from '@/lib/supabase/client';
+
+interface ProductCatalogManagerProps {
+  businessId: string;
+  initialProducts: Product[];
+  categories: Category[];
+  branches: Branch[];
+  initialBranchProducts: BranchProduct[];
+}
+
+export default function ProductCatalogManager({
+  businessId,
+  initialProducts,
+  categories,
+  branches,
+  initialBranchProducts,
+}: ProductCatalogManagerProps) {
+  const [products, setProducts] = useState<Product[]>(initialProducts);
+  const [branchProducts, setBranchProducts] = useState<BranchProduct[]>(initialBranchProducts);
+  const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>(branches[0]?.id || '');
+  const [isUploading, setIsUploading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Filter matrix state
+  const getBranchProductState = (productId: string, branchId: string) => {
+    return (
+      branchProducts.find((bp) => bp.product_id === productId && bp.branch_id === branchId) || {
+        is_visible: true,
+        is_available: true,
+      }
+    );
+  };
+
+  const toggleBranchVisibility = async (productId: string, branchId: string) => {
+    const current = getBranchProductState(productId, branchId);
+    const updated = !current.is_visible;
+
+    setBranchProducts((prev) => {
+      const idx = prev.findIndex((bp) => bp.product_id === productId && bp.branch_id === branchId);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], is_visible: updated };
+        return copy;
+      }
+      return [
+        ...prev,
+        {
+          id: `bp-${Date.now()}`,
+          branch_id: branchId,
+          product_id: productId,
+          is_visible: updated,
+          is_available: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ];
+    });
+
+    try {
+      const supabase = createClient();
+      await supabase.from('branch_products').upsert(
+        {
+          branch_id: branchId,
+          product_id: productId,
+          is_visible: updated,
+        },
+        { onConflict: 'branch_id,product_id' }
+      );
+    } catch (err) {
+      console.warn('Upsert branch product notice:', err);
+    }
+  };
+
+  const toggleBranchAvailability = async (productId: string, branchId: string) => {
+    const current = getBranchProductState(productId, branchId);
+    const updated = !current.is_available;
+
+    setBranchProducts((prev) => {
+      const idx = prev.findIndex((bp) => bp.product_id === productId && bp.branch_id === branchId);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], is_available: updated };
+        return copy;
+      }
+      return [
+        ...prev,
+        {
+          id: `bp-${Date.now()}`,
+          branch_id: branchId,
+          product_id: productId,
+          is_visible: true,
+          is_available: updated,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ];
+    });
+
+    try {
+      const supabase = createClient();
+      await supabase.from('branch_products').upsert(
+        {
+          branch_id: branchId,
+          product_id: productId,
+          is_available: updated,
+        },
+        { onConflict: 'branch_id,product_id' }
+      );
+    } catch (err) {
+      console.warn('Upsert branch product stock notice:', err);
+    }
+  };
+
+  // Image Upload handler with client-side WebP compression
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploading(true);
+    try {
+      // 1. Mandatory browser compression to WebP (max 800px, quality 0.8)
+      const compressedFile = await compressProductImage(file, {
+        maxWidthOrHeight: 800,
+        initialQuality: 0.8,
+        fileType: 'image/webp',
+      });
+
+      // 2. Upload to Supabase Storage bucket 'products'
+      const supabase = createClient();
+      const fileExt = 'webp';
+      const fileName = `${businessId}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
+
+      const { data, error } = await supabase.storage
+        .from('products')
+        .upload(fileName, compressedFile, {
+          contentType: 'image/webp',
+          upsert: true,
+        });
+
+      if (error) {
+        console.warn('Supabase storage upload error, using local object URL:', error.message);
+        const localPreviewUrl = URL.createObjectURL(compressedFile);
+        setEditingProduct((prev) => ({ ...prev, image_url: localPreviewUrl }));
+      } else {
+        const {
+          data: { publicUrl },
+        } = supabase.storage.from('products').getPublicUrl(fileName);
+        setEditingProduct((prev) => ({ ...prev, image_url: publicUrl }));
+      }
+    } catch (err) {
+      console.error('Image compression or upload error:', err);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleStartCreateProduct = () => {
+    setEditingProduct({
+      business_id: businessId,
+      category_id: categories[0]?.id || null,
+      name: '',
+      description: '',
+      base_price: 0,
+      image_url: '',
+      modifiers: [],
+    });
+  };
+
+  // Modifiers management for currently edited product
+  const handleAddModifierGroup = () => {
+    if (!editingProduct) return;
+    const current = editingProduct.modifiers || [];
+    const newGroup: ModifierGroup = {
+      name: `Nuevo Grupo ${current.length + 1}`,
+      required: false,
+      max_select: 1,
+      options: [
+        { name: 'Opción 1', price: 0 },
+        { name: 'Opción 2', price: 1500 },
+      ],
+    };
+    setEditingProduct({ ...editingProduct, modifiers: [...current, newGroup] });
+  };
+
+  const handleUpdateModifierGroup = (idx: number, updated: Partial<ModifierGroup>) => {
+    if (!editingProduct) return;
+    const current = [...(editingProduct.modifiers || [])];
+    current[idx] = { ...current[idx], ...updated };
+    setEditingProduct({ ...editingProduct, modifiers: current });
+  };
+
+  const handleRemoveModifierGroup = (idx: number) => {
+    if (!editingProduct) return;
+    const current = [...(editingProduct.modifiers || [])];
+    current.splice(idx, 1);
+    setEditingProduct({ ...editingProduct, modifiers: current });
+  };
+
+  const handleAddOptionToGroup = (groupIdx: number) => {
+    if (!editingProduct) return;
+    const current = [...(editingProduct.modifiers || [])];
+    const group = { ...current[groupIdx] };
+    group.options = [...group.options, { name: '', price: 0 }];
+    current[groupIdx] = group;
+    setEditingProduct({ ...editingProduct, modifiers: current });
+  };
+
+  const handleUpdateOption = (
+    groupIdx: number,
+    optIdx: number,
+    field: 'name' | 'price',
+    val: string | number
+  ) => {
+    if (!editingProduct) return;
+    const current = [...(editingProduct.modifiers || [])];
+    const group = { ...current[groupIdx] };
+    const opts = [...group.options];
+    opts[optIdx] = {
+      ...opts[optIdx],
+      [field]: field === 'price' ? Number(val) || 0 : String(val),
+    };
+    group.options = opts;
+    current[groupIdx] = group;
+    setEditingProduct({ ...editingProduct, modifiers: current });
+  };
+
+  const handleRemoveOption = (groupIdx: number, optIdx: number) => {
+    if (!editingProduct) return;
+    const current = [...(editingProduct.modifiers || [])];
+    const group = { ...current[groupIdx] };
+    group.options = group.options.filter((_, i) => i !== optIdx);
+    current[groupIdx] = group;
+    setEditingProduct({ ...editingProduct, modifiers: current });
+  };
+
+  const handleSaveProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct || !editingProduct.name) return;
+
+    setIsSaving(true);
+    try {
+      const supabase = createClient();
+      if (editingProduct.id) {
+        // Update
+        const { error } = await supabase
+          .from('products')
+          .update({
+            name: editingProduct.name,
+            description: editingProduct.description,
+            base_price: editingProduct.base_price,
+            category_id: editingProduct.category_id,
+            image_url: editingProduct.image_url,
+            modifiers: editingProduct.modifiers || [],
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', editingProduct.id);
+
+        if (!error) {
+          setProducts((prev) =>
+            prev.map((p) =>
+              p.id === editingProduct.id ? ({ ...p, ...editingProduct } as Product) : p
+            )
+          );
+        }
+      } else {
+        // Insert
+        const newPayload = {
+          ...editingProduct,
+          business_id: businessId,
+        };
+        const { data, error } = await supabase
+          .from('products')
+          .insert(newPayload)
+          .select()
+          .single();
+
+        if (data) {
+          setProducts((prev) => [...prev, data]);
+        } else {
+          const mockNew: Product = {
+            ...newPayload,
+            id: `prod-${Date.now()}`,
+            name: newPayload.name || 'Nuevo Producto',
+            base_price: newPayload.base_price || 0,
+            description: newPayload.description || null,
+            category_id: newPayload.category_id || null,
+            image_url: newPayload.image_url || null,
+            modifiers: newPayload.modifiers || [],
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+          setProducts((prev) => [...prev, mockNew]);
+        }
+      }
+      setEditingProduct(null);
+    } catch (err) {
+      console.error('Error saving product:', err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-bold text-white flex items-center gap-2">
+            <Layers className="w-5 h-5 text-accent" />
+            Catálogo Centralizado & Matriz por Sucursal
+          </h2>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            Crea cada producto una sola vez a nivel marca y controla la visibilidad y stock por sucursal sin duplicar.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {branches.length > 1 && (
+            <select
+              value={selectedBranchFilter}
+              onChange={(e) => setSelectedBranchFilter(e.target.value)}
+              className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-300 focus:outline-none focus:border-accent"
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  Viendo: {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            onClick={handleStartCreateProduct}
+            className="px-4 py-2 bg-accent hover:bg-accent-hover text-black font-bold text-xs rounded-xl flex items-center gap-1.5 transition shadow-md shadow-accent/20"
+          >
+            <Plus className="w-4 h-4" />
+            Nuevo Producto
+          </button>
+        </div>
+      </div>
+
+      {/* Products Table with Branch Matrix Toggles */}
+      <div className="bg-[#18181B] border border-zinc-800 rounded-3xl overflow-hidden shadow-xl">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-zinc-900/80 border-b border-zinc-800 text-zinc-400 font-semibold uppercase tracking-wider">
+              <tr>
+                <th className="py-3 px-4">Producto</th>
+                <th className="py-3 px-4">Precio Base</th>
+                <th className="py-3 px-4">Categoría</th>
+                {branches.map((b) => (
+                  <th key={b.id} className="py-3 px-4 text-center">
+                    <span className="truncate block max-w-[120px]">{b.name}</span>
+                    <span className="text-[10px] text-zinc-500 font-normal normal-case">
+                      Visible / Stock
+                    </span>
+                  </th>
+                ))}
+                <th className="py-3 px-4 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-300">
+              {products.map((p) => (
+                <tr key={p.id} className="hover:bg-zinc-900/40 transition">
+                  {/* Product Info */}
+                  <td className="py-3 px-4">
+                    <div className="flex items-center gap-3">
+                      <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 flex-shrink-0">
+                        {p.image_url ? (
+                          <Image
+                            src={p.image_url}
+                            alt={p.name}
+                            fill
+                            className="object-cover"
+                            sizes="48px"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                            <Utensils className="w-5 h-5" />
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <span className="font-bold text-white text-sm block">{p.name}</span>
+                        {p.modifiers && p.modifiers.length > 0 && (
+                          <span className="text-[10px] text-zinc-500">
+                            {p.modifiers.length} grupo(s) de modificadores
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+
+                  {/* Base Price */}
+                  <td className="py-3 px-4 font-mono font-bold text-accent">
+                    {formatCurrency(p.base_price)}
+                  </td>
+
+                  {/* Category */}
+                  <td className="py-3 px-4 text-zinc-400">
+                    {categories.find((c) => c.id === p.category_id)?.name || 'Sin categoría'}
+                  </td>
+
+                  {/* Branch Matrix Toggles for each branch */}
+                  {branches.map((b) => {
+                    const state = getBranchProductState(p.id, b.id);
+                    return (
+                      <td key={b.id} className="py-3 px-4 text-center">
+                        <div className="inline-flex items-center gap-2 bg-zinc-900/90 border border-zinc-800 p-1 rounded-xl">
+                          {/* Visibility Toggle */}
+                          <button
+                            type="button"
+                            onClick={() => toggleBranchVisibility(p.id, b.id)}
+                            className={`p-1.5 rounded-lg text-xs transition ${
+                              state.is_visible
+                                ? 'text-accent hover:bg-accent/10'
+                                : 'text-zinc-600 hover:text-zinc-400'
+                            }`}
+                            title={state.is_visible ? 'Visible en menú' : 'Oculto'}
+                          >
+                            {state.is_visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                          </button>
+
+                          {/* Availability Toggle */}
+                          <button
+                            type="button"
+                            onClick={() => toggleBranchAvailability(p.id, b.id)}
+                            className={`p-1.5 rounded-lg text-xs transition ${
+                              state.is_available
+                                ? 'text-emerald-400 hover:bg-emerald-500/10'
+                                : 'text-red-500 hover:bg-red-500/10'
+                            }`}
+                            title={state.is_available ? 'Disponible en stock' : 'Agotado'}
+                          >
+                            {state.is_available ? <CheckCircle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </td>
+                    );
+                  })}
+
+                  {/* Actions */}
+                  <td className="py-3 px-4 text-right">
+                    <button
+                      onClick={() => setEditingProduct(p)}
+                      aria-label="Editar producto"
+                      className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Product Edit / Create Modal */}
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-[#18181B] border border-zinc-800 w-full max-w-xl rounded-3xl p-6 shadow-2xl max-h-[92vh] overflow-y-auto space-y-5">
+            <h3 className="text-lg font-bold text-white">
+              {editingProduct.id ? 'Editar Producto' : 'Crear Nuevo Producto'}
+            </h3>
+
+            <form onSubmit={handleSaveProduct} className="space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-zinc-300 block mb-1">
+                  Nombre del Plato / Producto
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ej: Smash Bacon Doble Deluxe"
+                  value={editingProduct.name || ''}
+                  onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })}
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-accent"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-zinc-300 block mb-1">
+                    Precio Base ($ ARS)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    step={100}
+                    value={editingProduct.base_price || 0}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        base_price: parseFloat(e.target.value) || 0,
+                      })
+                    }
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-accent"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-zinc-300 block mb-1">
+                    Categoría
+                  </label>
+                  <select
+                    value={editingProduct.category_id || ''}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, category_id: e.target.value })
+                    }
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-accent"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-zinc-300 block mb-1">
+                  Descripción
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Detalla los ingredientes y preparación..."
+                  value={editingProduct.description || ''}
+                  onChange={(e) =>
+                    setEditingProduct({ ...editingProduct, description: e.target.value })
+                  }
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-accent"
+                />
+              </div>
+
+              {/* Visual Modifier Groups Builder */}
+              <div className="space-y-4 pt-3 border-t border-zinc-800">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-accent" />
+                      <span>Modificadores y Adicionales (Sin Programar)</span>
+                    </h4>
+                    <p className="text-[11px] text-zinc-400">
+                      Creá grupos como &quot;Cantidad de Medallones&quot; (Simple, Doble... Séxtuple), &quot;Tipo de Leche&quot;, &quot;Toppings&quot;, etc.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddModifierGroup}
+                    className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs rounded-xl transition flex items-center gap-1 border border-zinc-700 font-semibold"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-accent" />
+                    <span>Agregar Grupo</span>
+                  </button>
+                </div>
+
+                {editingProduct.modifiers && editingProduct.modifiers.length > 0 ? (
+                  <div className="space-y-3">
+                    {editingProduct.modifiers.map((group, gIdx) => (
+                      <div
+                        key={gIdx}
+                        className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <input
+                            type="text"
+                            placeholder="Nombre del grupo (ej: Cantidad de Medallones)"
+                            value={group.name}
+                            onChange={(e) =>
+                              handleUpdateModifierGroup(gIdx, { name: e.target.value })
+                            }
+                            className="flex-1 bg-zinc-800/80 border border-zinc-700/80 rounded-xl px-3 py-1.5 text-xs text-white font-bold focus:outline-none focus:border-accent"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveModifierGroup(gIdx)}
+                            className="p-1.5 text-zinc-500 hover:text-red-400 transition"
+                            title="Eliminar grupo"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-4 text-xs text-zinc-300">
+                          <label className="flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={group.required}
+                              onChange={(e) =>
+                                handleUpdateModifierGroup(gIdx, { required: e.target.checked })
+                              }
+                              className="rounded border-zinc-700 bg-zinc-800 text-accent focus:ring-accent"
+                            />
+                            <span>Obligatorio</span>
+                          </label>
+
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-zinc-400">Máx opciones:</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={10}
+                              value={group.max_select}
+                              onChange={(e) =>
+                                handleUpdateModifierGroup(gIdx, {
+                                  max_select: parseInt(e.target.value) || 1,
+                                })
+                              }
+                              className="w-14 bg-zinc-800/80 border border-zinc-700/80 rounded-lg px-2 py-1 text-xs text-center text-white focus:outline-none focus:border-accent font-mono"
+                            />
+                            <span className="text-[10px] text-zinc-500">
+                              (1 = opción única / radio)
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Options */}
+                        <div className="space-y-2 pt-1 border-t border-zinc-800/60">
+                          <span className="text-[11px] font-semibold text-zinc-400 block">
+                            Opciones de este grupo:
+                          </span>
+                          {group.options.map((opt, oIdx) => (
+                            <div key={oIdx} className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                placeholder="Ej: Simple, Doble, Almendras..."
+                                value={opt.name}
+                                onChange={(e) =>
+                                  handleUpdateOption(gIdx, oIdx, 'name', e.target.value)
+                                }
+                                className="flex-1 bg-zinc-800/60 border border-zinc-700/60 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-accent"
+                              />
+                              <div className="flex items-center gap-1">
+                                <span className="text-xs text-zinc-500 font-mono">+$</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={100}
+                                  placeholder="0"
+                                  value={opt.price}
+                                  onChange={(e) =>
+                                    handleUpdateOption(gIdx, oIdx, 'price', e.target.value)
+                                  }
+                                  className="w-20 bg-zinc-800/60 border border-zinc-700/60 rounded-lg px-2 py-1 text-xs text-zinc-200 font-mono focus:outline-none focus:border-accent"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveOption(gIdx, oIdx)}
+                                className="p-1 text-zinc-500 hover:text-red-400 transition"
+                                title="Eliminar opción"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+
+                          <button
+                            type="button"
+                            onClick={() => handleAddOptionToGroup(gIdx)}
+                            className="text-[11px] text-accent hover:underline flex items-center gap-1 pt-1 font-semibold"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Agregar opción</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-500 italic bg-zinc-900/40 p-3 rounded-xl border border-zinc-800/50">
+                    Este producto no tiene modificadores aún. Hacé clic en &quot;Agregar Grupo&quot; para añadir opciones de tamaño, cantidad de medallones, combos o toppings.
+                  </p>
+                )}
+              </div>
+
+              {/* WebP Image Upload with Browser Compression */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-zinc-300 block">
+                  Foto del Producto (Compresión WebP automática)
+                </label>
+
+                <div className="flex items-center gap-4">
+                  <div className="relative w-16 h-16 rounded-2xl overflow-hidden bg-zinc-900 border border-zinc-800 flex-shrink-0">
+                    {editingProduct.image_url ? (
+                      <Image
+                        src={editingProduct.image_url}
+                        alt="Preview"
+                        fill
+                        className="object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-zinc-600 text-xs">
+                        Sin foto
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex-1">
+                    <label className="inline-flex items-center gap-2 px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 rounded-xl text-xs font-semibold text-zinc-200 cursor-pointer transition border border-zinc-700">
+                      <Upload className="w-4 h-4 text-accent" />
+                      <span>{isUploading ? 'Comprimiendo a WebP...' : 'Subir imagen'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageFileChange}
+                        disabled={isUploading}
+                        className="hidden"
+                      />
+                    </label>
+                    <p className="text-[10px] text-zinc-500 mt-1">
+                      Comprimida en el navegador a 800px WebP para máxima velocidad de carga.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-4 flex justify-end gap-3 border-t border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="px-4 py-2 text-xs text-zinc-400 hover:text-white transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving || isUploading}
+                  className="px-5 py-2.5 bg-accent hover:bg-accent-hover text-black font-bold text-xs rounded-xl transition shadow-md shadow-accent/20"
+                >
+                  {isSaving ? 'Guardando...' : 'Guardar Producto'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
