@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Plus, Edit2, Check, MapPin, Phone, Power, Bike, Store, UtensilsCrossed, ExternalLink } from 'lucide-react';
+import { Plus, Edit2, Trash2, AlertTriangle, Check, MapPin, Phone, Power, Bike, Store, UtensilsCrossed, ExternalLink } from 'lucide-react';
 import { Branch } from '@/types/database';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
@@ -22,14 +22,19 @@ const LocationPickerMap = dynamic(
 interface BranchManagerProps {
   businessId: string;
   initialBranches: Branch[];
+  onUpdateBranches?: (branches: Branch[]) => void;
 }
 
 export default function BranchManager({
   businessId,
   initialBranches,
+  onUpdateBranches,
 }: BranchManagerProps) {
   const [branches, setBranches] = useState<Branch[]>(initialBranches);
   const [editingBranch, setEditingBranch] = useState<Partial<Branch> | null>(null);
+  const [branchToDelete, setBranchToDelete] = useState<Branch | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const handleStartCreate = () => {
@@ -73,9 +78,11 @@ export default function BranchManager({
           .eq('id', editingBranch.id);
 
         if (!error) {
-          setBranches((prev) =>
-            prev.map((b) => (b.id === editingBranch.id ? ({ ...b, ...editingBranch } as Branch) : b))
-          );
+          setBranches((prev) => {
+            const next = prev.map((b) => (b.id === editingBranch.id ? ({ ...b, ...editingBranch } as Branch) : b));
+            onUpdateBranches?.(next);
+            return next;
+          });
         }
       } else {
         // Insert
@@ -90,7 +97,11 @@ export default function BranchManager({
           .single();
 
         if (data) {
-          setBranches((prev) => [...prev, data]);
+          setBranches((prev) => {
+            const next = [...prev, data];
+            onUpdateBranches?.(next);
+            return next;
+          });
         } else {
           // Mock append
           const mockNew = {
@@ -99,7 +110,11 @@ export default function BranchManager({
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           } as Branch;
-          setBranches((prev) => [...prev, mockNew]);
+          setBranches((prev) => {
+            const next = [...prev, mockNew];
+            onUpdateBranches?.(next);
+            return next;
+          });
         }
       }
       setEditingBranch(null);
@@ -112,14 +127,61 @@ export default function BranchManager({
 
   const toggleBranchActive = async (branch: Branch) => {
     const updated = !branch.is_active;
-    setBranches((prev) =>
-      prev.map((b) => (b.id === branch.id ? { ...b, is_active: updated } : b))
-    );
+    setBranches((prev) => {
+      const next = prev.map((b) => (b.id === branch.id ? { ...b, is_active: updated } : b));
+      onUpdateBranches?.(next);
+      return next;
+    });
     try {
       const supabase = createClient();
       await supabase.from('branches').update({ is_active: updated }).eq('id', branch.id);
     } catch (err) {
       console.warn('Update branch status error:', err);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!branchToDelete) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from('branches')
+        .delete()
+        .eq('id', branchToDelete.id);
+
+      if (error) {
+        console.error('Error deleting branch from Supabase:', error);
+        // Error code 23503 is foreign key violation (e.g. orders table ON DELETE RESTRICT)
+        if (
+          error.code === '23503' ||
+          error.message?.includes('violates foreign key') ||
+          error.message?.includes('RESTRICT')
+        ) {
+          setDeleteError(
+            'No se puede borrar este local porque tiene pedidos históricos registrados en el sistema. Para que no reciba nuevos pedidos ni aparezca en la tienda, podés pausarlo / desactivarlo.'
+          );
+          setIsDeleting(false);
+          return;
+        }
+        setDeleteError(`Error al borrar la sucursal: ${error.message}`);
+        setIsDeleting(false);
+        return;
+      }
+
+      setBranches((prev) => {
+        const next = prev.filter((b) => b.id !== branchToDelete.id);
+        onUpdateBranches?.(next);
+        return next;
+      });
+      setBranchToDelete(null);
+    } catch (err: any) {
+      console.error('Unexpected error deleting branch:', err);
+      setDeleteError(err?.message || 'Ocurrió un error inesperado al intentar borrar el local.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -185,10 +247,11 @@ export default function BranchManager({
                 )}
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => setEditingBranch(b)}
                   aria-label="Editar sucursal"
+                  title="Editar sucursal"
                   className="w-8 h-8 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center transition"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
@@ -196,6 +259,7 @@ export default function BranchManager({
                 <button
                   onClick={() => toggleBranchActive(b)}
                   aria-label="Pausar o activar sucursal"
+                  title={b.is_active ? 'Pausar sucursal' : 'Activar sucursal'}
                   className={`w-8 h-8 rounded-xl flex items-center justify-center transition ${
                     b.is_active
                       ? 'bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
@@ -203,6 +267,17 @@ export default function BranchManager({
                   }`}
                 >
                   <Power className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => {
+                    setBranchToDelete(b);
+                    setDeleteError(null);
+                  }}
+                  aria-label="Eliminar sucursal"
+                  title="Eliminar sucursal"
+                  className="w-8 h-8 rounded-xl bg-zinc-800 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 flex items-center justify-center transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -367,6 +442,82 @@ export default function BranchManager({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Delete Confirmation Modal */}
+      {branchToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div className="bg-[#18181B] border border-zinc-800 w-full max-w-md rounded-3xl p-6 shadow-2xl space-y-5">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-500 flex-shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-white">¿Eliminar sucursal?</h3>
+                <p className="text-xs text-zinc-400 mt-1">
+                  ¿Estás seguro de que querés borrar <span className="font-semibold text-white">"{branchToDelete.name}"</span>?
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-rose-500/5 border border-rose-500/20 rounded-2xl text-xs space-y-1">
+              <p className="font-semibold text-rose-400 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5" /> Acción irreversible
+              </p>
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                Esta acción eliminará el local de tu panel, su ubicación de despacho y la configuración de canales (Delivery, Retiro y Salón).
+              </p>
+            </div>
+
+            {deleteError && (
+              <div className="p-3.5 bg-amber-500/10 border border-amber-500/20 rounded-2xl text-xs text-amber-300 space-y-2">
+                <p className="leading-relaxed">{deleteError}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleBranchActive(branchToDelete);
+                    setBranchToDelete(null);
+                    setDeleteError(null);
+                  }}
+                  className="inline-block text-[11px] font-bold text-accent underline hover:text-white"
+                >
+                  Pausar / Desactivar sucursal en su lugar
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => {
+                  setBranchToDelete(null);
+                  setDeleteError(null);
+                }}
+                className="px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white transition disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 transition shadow-lg shadow-rose-600/20 disabled:opacity-50"
+              >
+                {isDeleting ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                    <span>Eliminando...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Sí, eliminar sucursal</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

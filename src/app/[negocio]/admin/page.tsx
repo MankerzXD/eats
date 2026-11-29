@@ -173,7 +173,11 @@ function AdminContent() {
         )}
 
         {activeTab === 'branches' && (
-          <BranchManager businessId={business.id} initialBranches={branches} />
+          <BranchManager
+            businessId={business.id}
+            initialBranches={branches}
+            onUpdateBranches={setBranches}
+          />
         )}
 
         {activeTab === 'qr' && <QRGenerator negocio={negocio} branches={branches} />}
