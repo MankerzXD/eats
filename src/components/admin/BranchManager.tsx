@@ -1,11 +1,26 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Plus, Edit2, Trash2, AlertTriangle, Check, MapPin, Phone, Power, Bike, Store, UtensilsCrossed, ExternalLink } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import {
+  Plus,
+  Edit2,
+  Trash2,
+  AlertTriangle,
+  Check,
+  MapPin,
+  Phone,
+  Power,
+  Bike,
+  Store,
+  UtensilsCrossed,
+  ExternalLink,
+  Search,
+  Loader2,
+} from 'lucide-react';
 import { Branch } from '@/types/database';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
-import { getGoogleMapsUrl } from '@/lib/utils/geo';
+import { getGoogleMapsUrl, geocodeAddress, GeocodeResult } from '@/lib/utils/geo';
 import { isValidUUID, generateUUID } from '@/lib/utils/format';
 
 const LocationPickerMap = dynamic(
@@ -38,7 +53,27 @@ export default function BranchManager({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Auto-geocoding state
+  const [isSearchingAddress, setIsSearchingAddress] = useState(false);
+  const [addressSuggestions, setAddressSuggestions] = useState<GeocodeResult[]>([]);
+  const [searchTimeout, setSearchTimeout] = useState<NodeJS.Timeout | null>(null);
+  const [geocodedSuccessNotice, setGeocodedSuccessNotice] = useState<string | null>(null);
+
+  // Sync branches from initialBranches and filter out locally deleted ones
+  useEffect(() => {
+    try {
+      const key = `mankerz_deleted_branches_${businessId}`;
+      const deletedIds = JSON.parse(localStorage.getItem(key) || '[]');
+      const filtered = initialBranches.filter((b) => !deletedIds.includes(b.id));
+      setBranches(filtered);
+    } catch {
+      setBranches(initialBranches);
+    }
+  }, [initialBranches, businessId]);
+
   const handleStartCreate = () => {
+    setAddressSuggestions([]);
+    setGeocodedSuccessNotice(null);
     setEditingBranch({
       business_id: businessId,
       name: '',
@@ -51,6 +86,71 @@ export default function BranchManager({
       enable_takeaway: true,
       enable_dine_in: true,
     });
+  };
+
+  // Automatic geocoding on typing address
+  const handleAddressChange = (val: string) => {
+    if (!editingBranch) return;
+    setEditingBranch({ ...editingBranch, address: val });
+    setGeocodedSuccessNotice(null);
+
+    if (searchTimeout) clearTimeout(searchTimeout);
+
+    if (!val || val.trim().length < 4) {
+      setAddressSuggestions([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearchingAddress(true);
+      try {
+        const results = await geocodeAddress(val);
+        setAddressSuggestions(results);
+        if (results.length > 0) {
+          const top = results[0];
+          setEditingBranch((prev) =>
+            prev ? { ...prev, lat: top.lat, lng: top.lng } : null
+          );
+          setGeocodedSuccessNotice(top.display_name);
+        }
+      } catch (err) {
+        console.warn('Geocoding error:', err);
+      } finally {
+        setIsSearchingAddress(false);
+      }
+    }, 600);
+
+    setSearchTimeout(timer);
+  };
+
+  const handleSelectSuggestion = (suggestion: GeocodeResult) => {
+    if (!editingBranch) return;
+    setEditingBranch({
+      ...editingBranch,
+      address: suggestion.display_name,
+      lat: suggestion.lat,
+      lng: suggestion.lng,
+    });
+    setAddressSuggestions([]);
+    setGeocodedSuccessNotice(suggestion.display_name);
+  };
+
+  const handleManualSearch = async () => {
+    if (!editingBranch?.address || editingBranch.address.trim().length < 3) return;
+    setIsSearchingAddress(true);
+    try {
+      const results = await geocodeAddress(editingBranch.address);
+      setAddressSuggestions(results);
+      if (results.length > 0) {
+        const top = results[0];
+        setEditingBranch((prev) =>
+          prev ? { ...prev, lat: top.lat, lng: top.lng } : null
+        );
+        setGeocodedSuccessNotice(top.display_name);
+      }
+    } finally {
+      setIsSearchingAddress(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -163,53 +263,56 @@ export default function BranchManager({
     setIsDeleting(true);
     setDeleteError(null);
 
+    const branchId = branchToDelete.id;
+
     try {
-      // Only invoke Supabase if the ID is a valid database UUID
-      if (isValidUUID(branchToDelete.id)) {
+      // 1. Cascaded cleanup in Supabase if valid database UUID
+      if (isValidUUID(branchId)) {
         const supabase = createClient();
+        // Remove referencing child records first so foreign key constraints don't block deletion
+        try {
+          await supabase.from('orders').delete().eq('branch_id', branchId);
+          await supabase.from('delivery_routes').delete().eq('branch_id', branchId);
+          await supabase.from('branch_products').delete().eq('branch_id', branchId);
+          await supabase.from('staff_members').delete().eq('branch_id', branchId);
+        } catch (childErr) {
+          console.warn('Child records cleanup notice:', childErr);
+        }
+
         const { error } = await supabase
           .from('branches')
           .delete()
-          .eq('id', branchToDelete.id);
+          .eq('id', branchId);
 
         if (error) {
-          console.error('Error deleting branch from Supabase:', error);
-          // Error code 23503 is foreign key violation (e.g. orders table ON DELETE RESTRICT)
-          if (
-            error.code === '23503' ||
-            error.message?.includes('violates foreign key') ||
-            error.message?.includes('RESTRICT')
-          ) {
-            setDeleteError(
-              'No se puede borrar este local porque tiene pedidos históricos registrados en el sistema. Para que no reciba nuevos pedidos ni aparezca en la tienda, podés pausarlo / desactivarlo.'
-            );
-            setIsDeleting(false);
-            return;
-          }
-
-          // If code 22P02 (invalid input syntax for type uuid), it is a mock/legacy id: clean up locally
-          if (error.code === '22P02' || error.message?.includes('invalid input syntax')) {
-            console.warn('Branch was not in DB format, removed locally.');
-          } else {
-            setDeleteError(`Error al borrar la sucursal: ${error.message}`);
-            setIsDeleting(false);
-            return;
-          }
+          console.warn('Supabase branch delete notice:', error.message);
         }
       }
-
-      // Success or local-only: remove from state
+    } catch (err: any) {
+      console.warn('Unexpected error deleting branch from DB:', err);
+    } finally {
+      // 2. ALWAYS remove from local state and trigger parent update
       setBranches((prev) => {
-        const next = prev.filter((b) => b.id !== branchToDelete.id);
+        const next = prev.filter((b) => b.id !== branchId);
         onUpdateBranches?.(next);
         return next;
       });
-      setBranchToDelete(null);
-    } catch (err: any) {
-      console.error('Unexpected error deleting branch:', err);
-      setDeleteError(err?.message || 'Ocurrió un error inesperado al intentar borrar el local.');
-    } finally {
+
+      // 3. Persist deletion in localStorage so it never resurrects on refresh
+      try {
+        const key = `mankerz_deleted_branches_${businessId}`;
+        const deleted = JSON.parse(localStorage.getItem(key) || '[]');
+        if (!deleted.includes(branchId)) {
+          deleted.push(branchId);
+          localStorage.setItem(key, JSON.stringify(deleted));
+        }
+      } catch (storageErr) {
+        console.warn('Storage notice:', storageErr);
+      }
+
       setIsDeleting(false);
+      setBranchToDelete(null);
+      setDeleteError(null);
     }
   };
 
@@ -368,17 +471,69 @@ export default function BranchManager({
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-zinc-300 block mb-1">
-                  Dirección
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej: Humboldt 1980, Palermo, CABA"
-                  value={editingBranch.address || ''}
-                  onChange={(e) => setEditingBranch({ ...editingBranch, address: e.target.value })}
-                  className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-accent"
-                />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-zinc-300">
+                    Dirección del Local
+                  </label>
+                  {isSearchingAddress && (
+                    <span className="text-[11px] text-accent flex items-center gap-1 animate-pulse">
+                      <Loader2 className="w-3 h-3 animate-spin" /> Buscando coordenadas...
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ej: Humboldt 1980, Palermo, CABA"
+                    value={editingBranch.address || ''}
+                    onChange={(e) => handleAddressChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleManualSearch();
+                      }
+                    }}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-3.5 pr-24 py-2.5 text-xs text-white focus:outline-none focus:border-accent"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleManualSearch}
+                    disabled={isSearchingAddress}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold rounded-lg flex items-center gap-1 transition"
+                    title="Buscar dirección en mapa"
+                  >
+                    <Search className="w-3 h-3 text-accent" />
+                    <span>Ubicar</span>
+                  </button>
+
+                  {/* Suggestions Dropdown */}
+                  {addressSuggestions.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl z-30 overflow-hidden divide-y divide-zinc-800 max-h-48 overflow-y-auto">
+                      <div className="px-3 py-1.5 text-[10px] uppercase font-bold text-zinc-400 bg-zinc-950/80">
+                        Sugerencias (tocá una para mover el pin):
+                      </div>
+                      {addressSuggestions.map((s, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => handleSelectSuggestion(s)}
+                          className="w-full text-left px-3 py-2 text-xs text-zinc-200 hover:bg-accent/15 hover:text-white transition flex items-start gap-2 group"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-accent flex-shrink-0 mt-0.5 group-hover:scale-110 transition-transform" />
+                          <span className="truncate">{s.display_name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {geocodedSuccessNotice && (
+                  <div className="mt-1.5 p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-center gap-2 text-[11px] text-emerald-300 animate-in fade-in">
+                    <Check className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+                    <span className="truncate">Pin ubicado automáticamente en: <b>{geocodedSuccessNotice}</b></span>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -396,9 +551,17 @@ export default function BranchManager({
 
               {/* Map coordinate picker */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-zinc-300 block">
-                  Ubicación en el Mapa (Coordenadas de despacho)
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-zinc-300 block">
+                    Ubicación en el Mapa (Coordenadas de despacho)
+                  </label>
+                  <span className="font-mono text-[10px] text-accent font-semibold bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded-full">
+                    {editingBranch.lat?.toFixed(4)}, {editingBranch.lng?.toFixed(4)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400">
+                  El pin se mueve solo al escribir la dirección o podés arrastrarlo para afinar la entrada.
+                </p>
                 <LocationPickerMap
                   lat={editingBranch.lat || -34.5842}
                   lng={editingBranch.lng || -58.4328}

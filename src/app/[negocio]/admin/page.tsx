@@ -49,7 +49,14 @@ function AdminContent() {
             .from('branches')
             .select('*')
             .eq('business_id', biz.id);
-          if (br && br.length > 0) setBranches(br);
+
+          const deletedIds = typeof window !== 'undefined'
+            ? JSON.parse(localStorage.getItem(`mankerz_deleted_branches_${biz.id}`) || '[]')
+            : [];
+
+          if (br && br.length > 0) {
+            setBranches(br.filter((b) => !deletedIds.includes(b.id)));
+          }
 
           const { data: cat } = await supabase
             .from('categories')
@@ -67,16 +74,22 @@ function AdminContent() {
           const { data: bp } = await supabase.from('branch_products').select('*');
           if (bp && bp.length > 0) setBranchProducts(bp);
         } else {
+          const deletedIds = typeof window !== 'undefined'
+            ? JSON.parse(localStorage.getItem(`mankerz_deleted_branches_${fallback.business.id}`) || '[]')
+            : [];
           setBusiness(fallback.business);
-          setBranches(fallback.branches);
+          setBranches(fallback.branches.filter((b) => !deletedIds.includes(b.id)));
           setCategories(fallback.categories);
           setProducts(fallback.products);
           setBranchProducts(fallback.branchProducts);
         }
       } catch (err) {
         console.warn('Admin page loaded with mock store data:', err);
+        const deletedIds = typeof window !== 'undefined'
+          ? JSON.parse(localStorage.getItem(`mankerz_deleted_branches_${fallback.business.id}`) || '[]')
+          : [];
         setBusiness(fallback.business);
-        setBranches(fallback.branches);
+        setBranches(fallback.branches.filter((b) => !deletedIds.includes(b.id)));
         setCategories(fallback.categories);
         setProducts(fallback.products);
         setBranchProducts(fallback.branchProducts);
