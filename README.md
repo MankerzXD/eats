@@ -137,3 +137,4 @@ Compilación verificada: **0 errores de TypeScript, 100% tipado estricto**.
 | `/[negocio]/delivery` | Vista de repartidor con optimización de rutas IA |
 | `/[negocio]/suspended` | Pantalla de bloqueo por suspensión de servicio |
 | `/api/optimize-route` | Route Handler de optimización logística OSRM + OpenAI |
+# eat
