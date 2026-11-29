@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import {
   Bike,
   Sparkles,
@@ -17,6 +17,8 @@ import {
   RefreshCw,
   ChevronRight,
   ChevronLeft,
+  Building2,
+  Compass,
 } from 'lucide-react';
 import { Order, DeliveryRoute, Branch } from '@/types/database';
 import { formatCurrency, formatOrderNumber } from '@/lib/utils/format';
@@ -24,6 +26,18 @@ import { MOCK_ORDERS, MOCK_BRANCHES, getBusinessData } from '@/lib/mockData';
 import { createClient } from '@/lib/supabase/client';
 import dynamic from 'next/dynamic';
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
+
+interface ReturnTripState {
+  isReturning: boolean;
+  lastOrder: Order;
+  originLat: number;
+  originLng: number;
+  destLat: number;
+  destLng: number;
+  distanceKm?: string;
+  durationMin?: number;
+  returnGeometry?: any;
+}
 
 const DeliveryTrackingMap = dynamic(
   () => import('@/components/map/DeliveryTrackingMap'),
@@ -39,9 +53,12 @@ const DeliveryTrackingMap = dynamic(
 
 function DeliveryContent() {
   const routeParams = useParams();
+  const searchParams = useSearchParams();
+  const branchParam = searchParams?.get('branch');
   const negocio = (routeParams?.negocio as string) || 'mankerz-burger';
   const tenantData = getBusinessData(negocio);
 
+  const [branches, setBranches] = useState<Branch[]>(tenantData.branches);
   const [branch, setBranch] = useState<Branch>(tenantData.branches[0]);
   const [waitingOrders, setWaitingOrders] = useState<Order[]>(tenantData.orders);
   const [activeRoute, setActiveRoute] = useState<DeliveryRoute | null>(null);
@@ -49,6 +66,7 @@ function DeliveryContent() {
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [aiOptimizedBadge, setAiOptimizedBadge] = useState<boolean | null>(null);
+  const [returnTrip, setReturnTrip] = useState<ReturnTripState | null>(null);
 
   // Issue modal state
   const [issueModalOrder, setIssueModalOrder] = useState<Order | null>(null);
@@ -66,14 +84,19 @@ function DeliveryContent() {
           .single();
 
         if (biz) {
-          const { data: br } = await supabase
+          const { data: dbBranches } = await supabase
             .from('branches')
             .select('*')
             .eq('business_id', biz.id)
-            .limit(1)
-            .single();
+            .order('name', { ascending: true });
 
-          if (br) setBranch(br);
+          if (dbBranches && dbBranches.length > 0) {
+            setBranches(dbBranches);
+            const foundBranch = branchParam
+              ? dbBranches.find((b) => b.id === branchParam) || dbBranches[0]
+              : dbBranches[0];
+            setBranch(foundBranch);
+          }
 
           // Waiting orders for delivery
           const { data: ordersData } = await supabase
@@ -104,10 +127,23 @@ function DeliveryContent() {
         setWaitingOrders(mockWait);
         setSelectedOrderIds(mockWait.map((o) => o.id));
       }
+
+      // Check local storage for return trip
+      if (typeof window !== 'undefined') {
+        const savedReturn = localStorage.getItem(`mankerz_return_trip_${negocio}`);
+        if (savedReturn) {
+          try {
+            const parsed = JSON.parse(savedReturn);
+            if (parsed && parsed.lastOrder) {
+              setReturnTrip(parsed);
+            }
+          } catch (e) {}
+        }
+      }
     }
 
     loadData();
-  }, [negocio]);
+  }, [negocio, branchParam]);
 
   // Toggle order selection for the route
   const toggleSelectOrder = (id: string) => {
@@ -227,6 +263,56 @@ function DeliveryContent() {
     }
   };
 
+  // Fetch return route geometry and metrics back to the branch via OSRM
+  const fetchReturnRoute = async (lastOrder: Order, currentBranch: Branch) => {
+    const originLat = lastOrder.delivery_lat || currentBranch.lat - 0.005;
+    const originLng = lastOrder.delivery_lng || currentBranch.lng + 0.005;
+    const destLat = currentBranch.lat;
+    const destLng = currentBranch.lng;
+
+    const initialReturn: ReturnTripState = {
+      isReturning: true,
+      lastOrder,
+      originLat,
+      originLng,
+      destLat,
+      destLng,
+      distanceKm: undefined,
+      durationMin: undefined,
+      returnGeometry: null,
+    };
+
+    setReturnTrip(initialReturn);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(`mankerz_return_trip_${negocio}`, JSON.stringify(initialReturn));
+    }
+
+    try {
+      const url = `https://router.project-osrm.org/route/v1/driving/${originLng},${originLat};${destLng},${destLat}?overview=full&geometries=geojson`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.routes && data.routes.length > 0) {
+          const route = data.routes[0];
+          const distKm = (route.distance / 1000).toFixed(1);
+          const durMin = Math.max(1, Math.round(route.duration / 60));
+          const updatedReturn: ReturnTripState = {
+            ...initialReturn,
+            distanceKm: distKm,
+            durationMin: durMin,
+            returnGeometry: route.geometry,
+          };
+          setReturnTrip(updatedReturn);
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(`mankerz_return_trip_${negocio}`, JSON.stringify(updatedReturn));
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('OSRM return route fetch error:', err);
+    }
+  };
+
   // Mark Stop as Delivered
   const handleMarkDelivered = async (order: Order) => {
     if (!activeRoute) return;
@@ -246,6 +332,11 @@ function DeliveryContent() {
       prev.map((o) => (o.id === order.id ? { ...o, status: 'delivered' } : o))
     );
 
+    // If this was the last stop, automatically transition to Return Route back to the branch!
+    if (isCompleted) {
+      fetchReturnRoute(order, branch);
+    }
+
     // Sync to Supabase
     try {
       const supabase = createClient();
@@ -264,6 +355,15 @@ function DeliveryContent() {
         .eq('id', activeRoute.id);
     } catch (err) {
       console.warn('Realtime sync delivered notice:', err);
+    }
+  };
+
+  const handleCompleteReturn = () => {
+    setReturnTrip(null);
+    setActiveRoute(null);
+    setActiveRouteOrders([]);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(`mankerz_return_trip_${negocio}`);
     }
   };
 
@@ -314,8 +414,99 @@ function DeliveryContent() {
       </header>
 
       <main className="max-w-md mx-auto p-4 space-y-5">
-        {/* Active Route Section (If Route is in Progress) */}
-        {activeRoute && activeRoute.status === 'active' ? (
+        {/* Case 1: Return Trip to Branch (Triggered automatically when last delivery is completed) */}
+        {returnTrip ? (
+          <div className="space-y-4 animate-fade-in">
+            {/* Header: All Deliveries Completed & Returning to Branch */}
+            <div className="bg-[#18181B] border border-emerald-500/30 rounded-3xl p-5 shadow-2xl space-y-3 relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                  <CheckCircle className="w-3.5 h-3.5" />
+                  ¡Entregas Finalizadas!
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-accent/20 text-accent border border-accent/40">
+                  <Compass className="w-3 h-3 animate-spin" /> Regreso a Sucursal
+                </span>
+              </div>
+
+              <div>
+                <h2 className="text-lg font-black text-white tracking-tight">
+                  Regreso al Local: {branch.name}
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1 flex items-start gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-accent flex-shrink-0 mt-0.5" />
+                  <span>{branch.address}</span>
+                </p>
+              </div>
+
+              {/* Stats Grid: Distance and Estimated Return Time */}
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800">
+                <div className="p-3 bg-zinc-900 border border-zinc-800/80 rounded-2xl text-center">
+                  <span className="text-[10px] text-zinc-500 uppercase font-semibold block">
+                    Distancia al Local
+                  </span>
+                  <span className="text-base font-black text-white font-mono">
+                    {returnTrip.distanceKm ? `${returnTrip.distanceKm} km` : 'Calculando...'}
+                  </span>
+                </div>
+                <div className="p-3 bg-zinc-900 border border-zinc-800/80 rounded-2xl text-center">
+                  <span className="text-[10px] text-zinc-500 uppercase font-semibold block">
+                    Tiempo Estimado
+                  </span>
+                  <span className="text-base font-black text-accent font-mono">
+                    {returnTrip.durationMin ? `~${returnTrip.durationMin} min` : 'Calculando...'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-[11px] text-zinc-400 bg-zinc-900/60 p-2.5 rounded-xl border border-zinc-800 flex items-center justify-between">
+                <span>Último cliente entregado:</span>
+                <span className="font-semibold text-zinc-200 truncate max-w-[180px]">
+                  {returnTrip.lastOrder.customer_name}
+                </span>
+              </div>
+            </div>
+
+            {/* Live Return Map */}
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-zinc-300 uppercase tracking-wider block px-1">
+                Ruta de Retorno en Tiempo Real
+              </span>
+              <DeliveryTrackingMap
+                branchLat={branch.lat}
+                branchLng={branch.lng}
+                branchName={`Base: ${branch.name}`}
+                customerLat={returnTrip.originLat}
+                customerLng={returnTrip.originLng}
+                customerAddress={`Última entrega: ${returnTrip.lastOrder.delivery_address || 'Punto de entrega'}`}
+                isNextStop={true}
+                routeGeometry={returnTrip.returnGeometry}
+              />
+            </div>
+
+            {/* Action Buttons */}
+            <div className="space-y-2.5 pt-2">
+              <a
+                href={`https://www.google.com/maps/dir/?api=1&origin=${returnTrip.originLat},${returnTrip.originLng}&destination=${returnTrip.destLat},${returnTrip.destLng}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-3.5 px-4 bg-sky-500 hover:bg-sky-400 text-black font-extrabold text-sm rounded-2xl transition flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20"
+              >
+                <Navigation className="w-4 h-4" />
+                <span>Navegar al Local en Google Maps</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+
+              <button
+                onClick={handleCompleteReturn}
+                className="w-full py-3.5 px-4 bg-accent hover:bg-accent-hover text-black font-extrabold text-sm rounded-2xl transition flex items-center justify-center gap-2 shadow-lg shadow-accent/20"
+              >
+                <CheckCircle className="w-4 h-4" />
+                <span>Llegué al Local (Cargar Nuevos Pedidos)</span>
+              </button>
+            </div>
+          </div>
+        ) : activeRoute && activeRoute.status === 'active' ? (
           <div className="space-y-4">
             {/* Route Status Header */}
             <div className="bg-[#18181B] border border-zinc-800 rounded-3xl p-5 shadow-xl space-y-3">
