@@ -87,7 +87,7 @@ function AdminContent() {
 
   return (
     <div className="min-h-screen bg-[#09090B] text-zinc-100 pb-16">
-      <AdminNav negocio={negocio} />
+      <AdminNav negocio={negocio} branches={branches} />
 
       <main className="max-w-7xl mx-auto px-4 pt-6 space-y-6">
         {/* Navigation Tabs */}

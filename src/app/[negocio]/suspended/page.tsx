@@ -52,13 +52,13 @@ export default async function SuspendedPage({ params }: SuspendedPageProps) {
 
         <div className="space-y-3">
           <a
-            href="https://wa.me/5491155559999?text=Hola,%20necesito%20reactivar%20mi%20cuenta%20de%20Mankerz%20Eats"
+            href="https://wa.me/5491173858332?text=Hola%20Mankerz%20Studio,%20necesito%20reactivar%20mi%20cuenta%20de%20Mankerz%20Eats"
             target="_blank"
             rel="noopener noreferrer"
             className="w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-accent hover:bg-accent-hover text-black font-semibold rounded-2xl transition duration-200 shadow-lg shadow-accent/20"
           >
             <PhoneCall className="w-4 h-4" />
-            Contactar Soporte / Reactivar
+            Contactar Soporte Mankerz Studio (+54 11 73858332)
           </a>
 
           <a

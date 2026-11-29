@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import {
   ChefHat,
   Clock,
@@ -18,8 +18,10 @@ import {
   AlertCircle,
   MapPin,
   ExternalLink,
+  ChevronDown,
+  Layers,
 } from 'lucide-react';
-import { Order, OrderStatus } from '@/types/database';
+import { Order, OrderStatus, Branch } from '@/types/database';
 import { formatCurrency, formatOrderNumber } from '@/lib/utils/format';
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
 import { MOCK_ORDERS, getBusinessData } from '@/lib/mockData';
@@ -27,18 +29,23 @@ import { createClient } from '@/lib/supabase/client';
 
 function StaffKdsContent() {
   const routeParams = useParams();
+  const searchParams = useSearchParams();
+  const branchParam = searchParams?.get('branch') || '';
   const negocio = (routeParams?.negocio as string) || 'mankerz-burger';
   const tenantData = getBusinessData(negocio);
 
   const [orders, setOrders] = useState<Order[]>(tenantData.orders);
+  const [branches, setBranches] = useState<Branch[]>(tenantData.branches || []);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(branchParam || '');
+  const [showBranchModal, setShowBranchModal] = useState<boolean>(false);
   const [filterType, setFilterType] = useState<string>('all');
   const [audioEnabled, setAudioEnabled] = useState(true);
 
-  // Load orders & subscribe to Supabase Realtime
+  // Load branches & orders & subscribe to Supabase Realtime
   useEffect(() => {
     let channel: any = null;
 
-    async function loadOrders() {
+    async function loadData() {
       const fallback = getBusinessData(negocio);
       try {
         const supabase = createClient();
@@ -49,6 +56,32 @@ function StaffKdsContent() {
           .single();
 
         if (biz) {
+          // Fetch branches for this business
+          const { data: dbBranches } = await supabase
+            .from('branches')
+            .select('*')
+            .eq('business_id', biz.id)
+            .order('name', { ascending: true });
+
+          const validBranches = dbBranches && dbBranches.length > 0 ? dbBranches : (fallback.branches || []);
+          setBranches(validBranches);
+
+          const savedBranch = typeof window !== 'undefined' ? localStorage.getItem(`mankerz_kds_branch_${negocio}`) : null;
+
+          if (branchParam) {
+            setSelectedBranchId(branchParam);
+            setShowBranchModal(false);
+          } else if (validBranches.length > 1) {
+            if (savedBranch && (savedBranch === 'all' || validBranches.some((b) => b.id === savedBranch))) {
+              setSelectedBranchId(savedBranch);
+            } else {
+              setShowBranchModal(true);
+            }
+          } else if (validBranches.length === 1) {
+            setSelectedBranchId(validBranches[0].id);
+          }
+
+          // Fetch orders
           const { data: dbOrders } = await supabase
             .from('orders')
             .select('*')
@@ -60,7 +93,23 @@ function StaffKdsContent() {
             setOrders(dbOrders);
           }
         } else {
+          const validBranches = fallback.branches || [];
+          setBranches(validBranches);
           setOrders(fallback.orders);
+
+          const savedBranch = typeof window !== 'undefined' ? localStorage.getItem(`mankerz_kds_branch_${negocio}`) : null;
+          if (branchParam) {
+            setSelectedBranchId(branchParam);
+            setShowBranchModal(false);
+          } else if (validBranches.length > 1) {
+            if (savedBranch && (savedBranch === 'all' || validBranches.some((b) => b.id === savedBranch))) {
+              setSelectedBranchId(savedBranch);
+            } else {
+              setShowBranchModal(true);
+            }
+          } else if (validBranches.length === 1) {
+            setSelectedBranchId(validBranches[0].id);
+          }
         }
 
         // Realtime listener
@@ -73,7 +122,6 @@ function StaffKdsContent() {
               if (payload.eventType === 'INSERT') {
                 const newOrder = payload.new as Order;
                 setOrders((prev) => [newOrder, ...prev]);
-                // Visual / audio chime can play here
               } else if (payload.eventType === 'UPDATE') {
                 const updated = payload.new as Order;
                 setOrders((prev) => {
@@ -93,7 +141,7 @@ function StaffKdsContent() {
       }
     }
 
-    loadOrders();
+    loadData();
 
     return () => {
       if (channel) {
@@ -101,7 +149,25 @@ function StaffKdsContent() {
         supabase.removeChannel(channel);
       }
     };
-  }, [negocio]);
+  }, [negocio, branchParam]);
+
+  // Handle branch selection
+  const handleSelectBranch = (branchId: string) => {
+    setSelectedBranchId(branchId);
+    setShowBranchModal(false);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(`mankerz_kds_branch_${negocio}`, branchId);
+      const url = new URL(window.location.href);
+      if (branchId) {
+        url.searchParams.set('branch', branchId);
+      } else {
+        url.searchParams.delete('branch');
+      }
+      window.history.replaceState(null, '', url.toString());
+    }
+  };
+
+  const activeBranch = branches.find((b) => b.id === selectedBranchId);
 
   // Quick 1-click status advance
   const advanceOrderStatus = async (order: Order, nextStatus: OrderStatus) => {
@@ -124,8 +190,14 @@ function StaffKdsContent() {
     }
   };
 
+  // Filter orders by selected branch (if branch chosen)
+  const branchFilteredOrders = orders.filter((o) => {
+    if (!selectedBranchId || selectedBranchId === 'all') return true;
+    return o.branch_id === selectedBranchId;
+  });
+
   // Filter orders by modality
-  const filteredOrders = orders.filter((o) => {
+  const filteredOrders = branchFilteredOrders.filter((o) => {
     if (filterType === 'all') return true;
     return o.order_type === filterType;
   });
@@ -158,8 +230,37 @@ function StaffKdsContent() {
             </div>
           </div>
 
+          {/* Multi-Branch Selector in Header */}
+          {branches.length > 1 && (
+            <button
+              onClick={() => setShowBranchModal(true)}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-zinc-900 border border-zinc-800 hover:border-accent text-zinc-300 hover:text-white transition shadow-sm group"
+              title="Cambiar sucursal de cocina"
+            >
+              <Building2 className="w-3.5 h-3.5 text-accent group-hover:scale-110 transition-transform flex-shrink-0" />
+              <div className="text-left">
+                <span className="text-[9px] text-zinc-500 font-bold uppercase block leading-none">
+                  Cocina
+                </span>
+                <span className="text-xs font-bold text-white flex items-center gap-1">
+                  <span className="truncate max-w-[140px] sm:max-w-[200px]">
+                    {activeBranch ? activeBranch.name : (selectedBranchId === 'all' ? 'Todas las sucursales' : 'Elegir sucursal')}
+                  </span>
+                  <span className="text-zinc-500 text-[10px]">▼</span>
+                </span>
+              </div>
+            </button>
+          )}
+
+          {branches.length === 1 && (
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-400">
+              <MapPin className="w-3.5 h-3.5 text-accent" />
+              <span className="font-semibold text-zinc-300">{branches[0].name}</span>
+            </div>
+          )}
+
           {/* Quick Filters */}
-          <div className="hidden sm:flex items-center gap-1.5 ml-4 bg-zinc-900 border border-zinc-800 p-1 rounded-2xl">
+          <div className="hidden sm:flex items-center gap-1.5 ml-2 bg-zinc-900 border border-zinc-800 p-1 rounded-2xl">
             <button
               onClick={() => setFilterType('all')}
               className={`px-3 py-1 rounded-xl text-xs font-semibold transition ${
@@ -168,7 +269,7 @@ function StaffKdsContent() {
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              Todos ({orders.length})
+              Todos ({branchFilteredOrders.length})
             </button>
             <button
               onClick={() => setFilterType('delivery')}
@@ -250,6 +351,7 @@ function StaffKdsContent() {
                   key={order.id}
                   order={order}
                   elapsedMinutes={getElapsedTimeMinutes(order.created_at)}
+                  branchName={selectedBranchId === 'all' ? branches.find((b) => b.id === order.branch_id)?.name : undefined}
                   actionButton={
                     <button
                       onClick={() => advanceOrderStatus(order, 'preparing')}
@@ -290,6 +392,7 @@ function StaffKdsContent() {
                   key={order.id}
                   order={order}
                   elapsedMinutes={getElapsedTimeMinutes(order.created_at)}
+                  branchName={selectedBranchId === 'all' ? branches.find((b) => b.id === order.branch_id)?.name : undefined}
                   actionButton={
                     order.order_type === 'delivery' ? (
                       <button
@@ -342,6 +445,7 @@ function StaffKdsContent() {
                   key={order.id}
                   order={order}
                   elapsedMinutes={getElapsedTimeMinutes(order.created_at)}
+                  branchName={selectedBranchId === 'all' ? branches.find((b) => b.id === order.branch_id)?.name : undefined}
                   actionButton={
                     <div className="flex items-center justify-between p-2.5 bg-yellow-500/10 border border-yellow-500/30 rounded-xl text-yellow-300 text-xs font-semibold">
                       <span className="flex items-center gap-1.5">
@@ -363,6 +467,130 @@ function StaffKdsContent() {
           </div>
         </div>
       </main>
+
+      {/* Multi-Branch KDS Selector Modal */}
+      {showBranchModal && branches.length > 1 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in">
+          <div className="bg-[#18181B] border border-zinc-800 w-full max-w-xl rounded-3xl p-6 sm:p-7 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-accent text-black flex items-center justify-center shadow-lg shadow-accent/20">
+                  <ChefHat className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-black text-white tracking-tight">
+                    Seleccioná la Cocina a Gestionar
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Este negocio cuenta con <strong className="text-white">{branches.length} locales</strong>. Elegí qué KDS querés abrir en esta pantalla:
+                  </p>
+                </div>
+              </div>
+
+              {selectedBranchId && (
+                <button
+                  onClick={() => setShowBranchModal(false)}
+                  className="w-8 h-8 rounded-xl bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center transition"
+                  title="Cerrar modal"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            {/* Branch Cards List */}
+            <div className="grid grid-cols-1 gap-3">
+              {branches.map((b) => {
+                const isCurrent = selectedBranchId === b.id;
+                const branchOrderCount = orders.filter(
+                  (o) => o.branch_id === b.id && ['pending', 'preparing', 'ready', 'waiting_delivery'].includes(o.status)
+                ).length;
+
+                return (
+                  <button
+                    key={b.id}
+                    onClick={() => handleSelectBranch(b.id)}
+                    className={`p-4 rounded-2xl border text-left transition flex items-center justify-between gap-4 group ${
+                      isCurrent
+                        ? 'bg-accent/10 border-accent shadow-lg shadow-accent/10'
+                        : 'bg-zinc-900/80 border-zinc-800 hover:border-zinc-700 hover:bg-zinc-850'
+                    }`}
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-white text-sm group-hover:text-accent transition">
+                          {b.name}
+                        </span>
+                        {isCurrent && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-accent text-black">
+                            Activa
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-400 flex items-center gap-1.5 truncate">
+                        <MapPin className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
+                        <span className="truncate">{b.address}</span>
+                      </p>
+                      <div className="flex items-center gap-2 pt-1 text-[11px] text-zinc-500">
+                        {b.enable_delivery && <span>• Delivery</span>}
+                        {b.enable_takeaway && <span>• Retiro</span>}
+                        {b.enable_dine_in && <span>• Salón</span>}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 flex-shrink-0">
+                      <span className={`px-2.5 py-1 rounded-xl text-xs font-bold font-mono ${
+                        branchOrderCount > 0
+                          ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                          : 'bg-zinc-800 text-zinc-500'
+                      }`}>
+                        {branchOrderCount} {branchOrderCount === 1 ? 'pedido' : 'pedidos'}
+                      </span>
+                      <div className={`w-8 h-8 rounded-xl flex items-center justify-center transition ${
+                        isCurrent
+                          ? 'bg-accent text-black font-bold'
+                          : 'bg-zinc-800 text-zinc-400 group-hover:bg-accent group-hover:text-black'
+                      }`}>
+                        <ArrowRight className="w-4 h-4" />
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+
+              {/* View all branches option for master admin */}
+              <button
+                onClick={() => handleSelectBranch('all')}
+                className={`p-4 rounded-2xl border text-left transition flex items-center justify-between gap-4 group ${
+                  selectedBranchId === 'all'
+                    ? 'bg-accent/10 border-accent shadow-lg shadow-accent/10'
+                    : 'bg-zinc-900/40 border-dashed border-zinc-800 hover:border-zinc-700'
+                }`}
+              >
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-white text-xs group-hover:text-accent transition">
+                      Ver Cocina Global (Todas las sucursales)
+                    </span>
+                    {selectedBranchId === 'all' && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-accent text-black">
+                        Activa
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-500">
+                    Muestra todos los pedidos de todos los locales en un solo tablero maestro.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-400 group-hover:text-white">
+                  <span>Abrir todas</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -372,10 +600,12 @@ function KdsOrderCard({
   order,
   elapsedMinutes,
   actionButton,
+  branchName,
 }: {
   order: Order;
   elapsedMinutes: number;
   actionButton: React.ReactNode;
+  branchName?: string;
 }) {
   // Modality Badge Styling
   const getModalityBadge = () => {
@@ -416,6 +646,12 @@ function KdsOrderCard({
             {formatOrderNumber(order.order_number)}
           </span>
           {getModalityBadge()}
+          {branchName && (
+            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] text-zinc-400 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded-full font-medium">
+              <MapPin className="w-2.5 h-2.5 text-accent" />
+              <span>{branchName}</span>
+            </span>
+          )}
         </div>
 
         <div
