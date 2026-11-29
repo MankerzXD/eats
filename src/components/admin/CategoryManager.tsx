@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Plus, Edit2, Trash2, ArrowUp, ArrowDown, Check, Tag } from 'lucide-react';
 import { Category } from '@/types/database';
 import { createClient } from '@/lib/supabase/client';
+import { isValidUUID, generateUUID } from '@/lib/utils/format';
 
 interface CategoryManagerProps {
   businessId: string;
@@ -47,7 +48,7 @@ export default function CategoryManager({
       } else {
         const mockNew: Category = {
           ...newCategoryPayload,
-          id: `cat-${Date.now()}`,
+          id: generateUUID(),
           created_at: new Date().toISOString(),
         };
         onUpdateCategories([...categories, mockNew]);
@@ -75,11 +76,13 @@ export default function CategoryManager({
     onUpdateCategories(updated);
     setEditingCatId(null);
 
-    try {
-      const supabase = createClient();
-      await supabase.from('categories').update({ name: editingName.trim() }).eq('id', catId);
-    } catch (err) {
-      console.warn('Category update notice:', err);
+    if (isValidUUID(catId)) {
+      try {
+        const supabase = createClient();
+        await supabase.from('categories').update({ name: editingName.trim() }).eq('id', catId);
+      } catch (err) {
+        console.warn('Category update notice:', err);
+      }
     }
   };
 
@@ -88,11 +91,13 @@ export default function CategoryManager({
     const updated = categories.filter((c) => c.id !== catId);
     onUpdateCategories(updated);
 
-    try {
-      const supabase = createClient();
-      await supabase.from('categories').delete().eq('id', catId);
-    } catch (err) {
-      console.warn('Category delete notice:', err);
+    if (isValidUUID(catId)) {
+      try {
+        const supabase = createClient();
+        await supabase.from('categories').delete().eq('id', catId);
+      } catch (err) {
+        console.warn('Category delete notice:', err);
+      }
     }
   };
 
@@ -116,10 +121,12 @@ export default function CategoryManager({
     try {
       const supabase = createClient();
       for (const cat of updated) {
-        await supabase
-          .from('categories')
-          .update({ sort_order: cat.sort_order })
-          .eq('id', cat.id);
+        if (isValidUUID(cat.id)) {
+          await supabase
+            .from('categories')
+            .update({ sort_order: cat.sort_order })
+            .eq('id', cat.id);
+        }
       }
     } catch (err) {
       console.warn('Reorder categories notice:', err);

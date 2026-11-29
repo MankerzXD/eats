@@ -20,7 +20,7 @@ export const MOCK_BUSINESS: Business = {
 
 export const MOCK_BRANCHES: Branch[] = [
   {
-    id: 'br-1111-palermo',
+    id: 'b2222222-1111-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
     name: 'Sucursal Palermo Hollywood',
     address: 'Humboldt 1980, Palermo, CABA',
@@ -35,7 +35,7 @@ export const MOCK_BRANCHES: Branch[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'br-2222-belgrano',
+    id: 'b2222222-2222-4222-8222-222222222222',
     business_id: MOCK_BUSINESS.id,
     name: 'Sucursal Belgrano R',
     address: 'Av. Cramer 1850, Belgrano, CABA',
@@ -53,21 +53,21 @@ export const MOCK_BRANCHES: Branch[] = [
 
 export const MOCK_CATEGORIES: Category[] = [
   {
-    id: 'cat-1',
+    id: 'c1111111-1111-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
     name: 'Smash Burgers',
     sort_order: 1,
     created_at: new Date().toISOString(),
   },
   {
-    id: 'cat-2',
+    id: 'c1111111-2222-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
     name: 'Acompañamientos',
     sort_order: 2,
     created_at: new Date().toISOString(),
   },
   {
-    id: 'cat-3',
+    id: 'c1111111-3333-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
     name: 'Bebidas y Cervezas',
     sort_order: 3,
@@ -77,9 +77,9 @@ export const MOCK_CATEGORIES: Category[] = [
 
 export const MOCK_PRODUCTS: Product[] = [
   {
-    id: 'prod-1',
+    id: 'd1111111-1111-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
-    category_id: 'cat-1',
+    category_id: 'c1111111-1111-4111-8111-111111111111',
     name: 'Smash Bacon Deluxe',
     description: 'Medallones smash con costra caramelizada, queso cheddar artesanal x4, panceta crocante y alioli de ajo asado en pan brioche de papa.',
     base_price: 8900,
@@ -124,9 +124,9 @@ export const MOCK_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-2',
+    id: 'd1111111-2222-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
-    category_id: 'cat-1',
+    category_id: 'c1111111-1111-4111-8111-111111111111',
     name: 'Oklahoma Fried Onion Burger',
     description: 'Medallones smash aplastados directamente con finas láminas de cebolla dulce, triple cheddar inglés y salsa secreta Mankerz.',
     base_price: 8400,
@@ -169,9 +169,9 @@ export const MOCK_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-3',
+    id: 'd1111111-3333-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
-    category_id: 'cat-1',
+    category_id: 'c1111111-1111-4111-8111-111111111111',
     name: 'Truffle & Crispy Mushrooms',
     description: 'Carne jugosa smash, queso gouda fundido, hongos salteados a la manteca, cebolla caramelizada y emulsión de trufa negra.',
     base_price: 9800,
@@ -205,9 +205,9 @@ export const MOCK_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-4',
+    id: 'd1111111-4444-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
-    category_id: 'cat-2',
+    category_id: 'c1111111-2222-4111-8111-111111111111',
     name: 'Papas Cheddar & Panceta',
     description: 'Papas bastón crocantes bañadas en queso cheddar líquido artesanal, lluvia de panceta crocante y ciboulette fresco.',
     base_price: 5200,
@@ -217,9 +217,9 @@ export const MOCK_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-5',
+    id: 'd1111111-5555-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
-    category_id: 'cat-2',
+    category_id: 'c1111111-2222-4111-8111-111111111111',
     name: 'Bastones de Mozzarella Crispy',
     description: '6 bastones empanados en panko con especias, acompañados de dip de salsa marinara casera.',
     base_price: 4900,
@@ -229,9 +229,9 @@ export const MOCK_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-6',
+    id: 'd1111111-6666-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
-    category_id: 'cat-3',
+    category_id: 'c1111111-3333-4111-8111-111111111111',
     name: 'Coca-Cola Original 500ml',
     description: 'Lata o botella servida con vaso y hielo.',
     base_price: 2100,
@@ -241,9 +241,9 @@ export const MOCK_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-7',
+    id: 'd1111111-7777-4111-8111-111111111111',
     business_id: MOCK_BUSINESS.id,
-    category_id: 'cat-3',
+    category_id: 'c1111111-3333-4111-8111-111111111111',
     name: 'Cerveza IPA Artesanal Patagonia 473ml',
     description: 'Lata bien fría, notas cítricas y amargor equilibrado.',
     base_price: 3600,
@@ -255,7 +255,7 @@ export const MOCK_PRODUCTS: Product[] = [
 ];
 
 export const MOCK_BRANCH_PRODUCTS: BranchProduct[] = MOCK_PRODUCTS.map((prod) => ({
-  id: `bp-${prod.id}`,
+  id: prod.id.replace(/^d/, 'f'),
   branch_id: MOCK_BRANCHES[0].id,
   product_id: prod.id,
   is_visible: true,
@@ -267,7 +267,7 @@ export const MOCK_BRANCH_PRODUCTS: BranchProduct[] = MOCK_PRODUCTS.map((prod) =>
 
 export const MOCK_ORDERS: Order[] = [
   {
-    id: 'ord-101',
+    id: 'e1111111-1111-4111-8111-111111111111',
     order_number: 1041,
     business_id: MOCK_BUSINESS.id,
     branch_id: MOCK_BRANCHES[0].id,
@@ -289,7 +289,7 @@ export const MOCK_ORDERS: Order[] = [
     delivery_notes: null,
     items: [
       {
-        product_id: 'prod-1',
+        product_id: 'd1111111-1111-4111-8111-111111111111',
         name: 'Smash Bacon Deluxe',
         base_price: 8900,
         unit_price: 12300,
@@ -304,7 +304,7 @@ export const MOCK_ORDERS: Order[] = [
     updated_at: new Date(Date.now() - 5 * 60000).toISOString(),
   },
   {
-    id: 'ord-102',
+    id: 'e1111111-2222-4111-8111-111111111111',
     order_number: 1042,
     business_id: MOCK_BUSINESS.id,
     branch_id: MOCK_BRANCHES[0].id,
@@ -326,7 +326,7 @@ export const MOCK_ORDERS: Order[] = [
     delivery_notes: null,
     items: [
       {
-        product_id: 'prod-2',
+        product_id: 'd1111111-2222-4111-8111-111111111111',
         name: 'Oklahoma Fried Onion Burger',
         base_price: 8400,
         unit_price: 9500,
@@ -337,7 +337,7 @@ export const MOCK_ORDERS: Order[] = [
         ],
       },
       {
-        product_id: 'prod-4',
+        product_id: 'd1111111-4444-4111-8111-111111111111',
         name: 'Papas Cheddar & Panceta',
         base_price: 5200,
         unit_price: 5200,
@@ -350,7 +350,7 @@ export const MOCK_ORDERS: Order[] = [
     updated_at: new Date(Date.now() - 3 * 60000).toISOString(),
   },
   {
-    id: 'ord-103',
+    id: 'e1111111-3333-4111-8111-111111111111',
     order_number: 1043,
     business_id: MOCK_BUSINESS.id,
     branch_id: MOCK_BRANCHES[0].id,
@@ -372,7 +372,7 @@ export const MOCK_ORDERS: Order[] = [
     delivery_notes: null,
     items: [
       {
-        product_id: 'prod-3',
+        product_id: 'd1111111-3333-4111-8111-111111111111',
         name: 'Truffle & Crispy Mushrooms',
         base_price: 9800,
         unit_price: 9800,
@@ -381,7 +381,7 @@ export const MOCK_ORDERS: Order[] = [
         selected_modifiers: [],
       },
       {
-        product_id: 'prod-7',
+        product_id: 'd1111111-7777-4111-8111-111111111111',
         name: 'Cerveza IPA Artesanal Patagonia',
         base_price: 3600,
         unit_price: 3600,
@@ -394,7 +394,7 @@ export const MOCK_ORDERS: Order[] = [
     updated_at: new Date(Date.now() - 8 * 60000).toISOString(),
   },
   {
-    id: 'ord-104',
+    id: 'e1111111-4444-4111-8111-111111111111',
     order_number: 1044,
     business_id: MOCK_BUSINESS.id,
     branch_id: MOCK_BRANCHES[0].id,
@@ -416,7 +416,7 @@ export const MOCK_ORDERS: Order[] = [
     delivery_notes: null,
     items: [
       {
-        product_id: 'prod-1',
+        product_id: 'd1111111-1111-4111-8111-111111111111',
         name: 'Smash Bacon Deluxe',
         base_price: 8900,
         unit_price: 8900,
@@ -454,7 +454,7 @@ export const MOCK_CAFE_BUSINESS: Business = {
 
 export const MOCK_CAFE_BRANCHES: Branch[] = [
   {
-    id: 'br-cafe-palermo',
+    id: 'b2222222-3333-4333-8333-333333333333',
     business_id: MOCK_CAFE_BUSINESS.id,
     name: 'Sucursal Palermo Roastery',
     address: 'Gorriti 4850, Palermo Soho, CABA',
@@ -469,7 +469,7 @@ export const MOCK_CAFE_BRANCHES: Branch[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'br-cafe-recoleta',
+    id: 'b2222222-4444-4444-8444-444444444444',
     business_id: MOCK_CAFE_BUSINESS.id,
     name: 'Sucursal Recoleta Boutique',
     address: 'Av. Quintana 420, Recoleta, CABA',
@@ -487,28 +487,28 @@ export const MOCK_CAFE_BRANCHES: Branch[] = [
 
 export const MOCK_CAFE_CATEGORIES: Category[] = [
   {
-    id: 'cat-cafe-1',
+    id: 'c1111111-4444-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
     name: 'Café de Especialidad',
     sort_order: 1,
     created_at: new Date().toISOString(),
   },
   {
-    id: 'cat-cafe-2',
+    id: 'c1111111-5555-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
     name: 'Tostadas y Brunch',
     sort_order: 2,
     created_at: new Date().toISOString(),
   },
   {
-    id: 'cat-cafe-3',
+    id: 'c1111111-6666-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
     name: 'Pastelería y Bakery',
     sort_order: 3,
     created_at: new Date().toISOString(),
   },
   {
-    id: 'cat-cafe-4',
+    id: 'c1111111-7777-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
     name: 'Bebidas Frías y Cold Brew',
     sort_order: 4,
@@ -518,9 +518,9 @@ export const MOCK_CAFE_CATEGORIES: Category[] = [
 
 export const MOCK_CAFE_PRODUCTS: Product[] = [
   {
-    id: 'prod-cafe-1',
+    id: 'd2222222-1111-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
-    category_id: 'cat-cafe-1',
+    category_id: 'c1111111-4444-4111-8111-111111111111',
     name: 'Flat White Doble Shot',
     description: 'Doble espresso de origen Colombia Huila con leche emulsionada sedosa y microespuma aterciopelada.',
     base_price: 4800,
@@ -551,9 +551,9 @@ export const MOCK_CAFE_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-cafe-2',
+    id: 'd2222222-2222-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
-    category_id: 'cat-cafe-1',
+    category_id: 'c1111111-4444-4111-8111-111111111111',
     name: 'Espresso Doble de Origen',
     description: 'Extracción doble de grano 100% Arábica con notas a chocolate amargo, caramelo tostado y acidez brillante.',
     base_price: 3600,
@@ -573,9 +573,9 @@ export const MOCK_CAFE_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-cafe-3',
+    id: 'd2222222-3333-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
-    category_id: 'cat-cafe-4',
+    category_id: 'c1111111-7777-4111-8111-111111111111',
     name: 'Cold Brew Nitro 350ml',
     description: 'Infusión lenta en frío durante 18 horas servido por canilla con nitrógeno para una textura cremosa tipo cerveza stout.',
     base_price: 5200,
@@ -595,9 +595,9 @@ export const MOCK_CAFE_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-cafe-4',
+    id: 'd2222222-4444-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
-    category_id: 'cat-cafe-2',
+    category_id: 'c1111111-5555-4111-8111-111111111111',
     name: 'Avocado Toast & Huevo Poché',
     description: 'Pan de masa madre de centeno tostado, palta hass pisada con lima, queso crema artesanal y dos huevos de campo poché.',
     base_price: 8500,
@@ -618,9 +618,9 @@ export const MOCK_CAFE_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-cafe-5',
+    id: 'd2222222-5555-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
-    category_id: 'cat-cafe-3',
+    category_id: 'c1111111-6666-4111-8111-111111111111',
     name: 'Croissant Francés de Almendras',
     description: 'Hojaldre francés 100% manteca laminado a mano, relleno con crema frangipane y cubierto de almendras tostadas fileteadas.',
     base_price: 4400,
@@ -630,9 +630,9 @@ export const MOCK_CAFE_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-cafe-6',
+    id: 'd2222222-6666-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
-    category_id: 'cat-cafe-3',
+    category_id: 'c1111111-6666-4111-8111-111111111111',
     name: 'Cinnamon Roll con Frosting',
     description: 'Rol de masa brioche enrollada con canela de Ceilán y azúcar mascabo, bañado en tibio glaseado de queso crema.',
     base_price: 4200,
@@ -642,9 +642,9 @@ export const MOCK_CAFE_PRODUCTS: Product[] = [
     updated_at: new Date().toISOString(),
   },
   {
-    id: 'prod-cafe-7',
+    id: 'd2222222-7777-4111-8111-111111111111',
     business_id: MOCK_CAFE_BUSINESS.id,
-    category_id: 'cat-cafe-4',
+    category_id: 'c1111111-7777-4111-8111-111111111111',
     name: 'Iced Matcha Latte Japonés',
     description: 'Té verde matcha ceremonial de Uji, batido con leche fría emulsionada y un toque sutil de miel orgánica.',
     base_price: 5500,
@@ -668,7 +668,7 @@ export const MOCK_CAFE_PRODUCTS: Product[] = [
 ];
 
 export const MOCK_CAFE_BRANCH_PRODUCTS: BranchProduct[] = MOCK_CAFE_PRODUCTS.map((prod) => ({
-  id: `bp-${prod.id}`,
+  id: prod.id.replace(/^d/, 'f'),
   branch_id: MOCK_CAFE_BRANCHES[0].id,
   product_id: prod.id,
   is_visible: true,
@@ -680,7 +680,7 @@ export const MOCK_CAFE_BRANCH_PRODUCTS: BranchProduct[] = MOCK_CAFE_PRODUCTS.map
 
 export const MOCK_CAFE_ORDERS: Order[] = [
   {
-    id: 'ord-cafe-201',
+    id: 'e2222222-1111-4111-8111-111111111111',
     order_number: 201,
     business_id: MOCK_CAFE_BUSINESS.id,
     branch_id: MOCK_CAFE_BRANCHES[0].id,
@@ -702,7 +702,7 @@ export const MOCK_CAFE_ORDERS: Order[] = [
     delivery_notes: null,
     items: [
       {
-        product_id: 'prod-cafe-1',
+        product_id: 'd2222222-1111-4111-8111-111111111111',
         name: 'Flat White Doble Shot',
         base_price: 4800,
         unit_price: 4800,
@@ -713,7 +713,7 @@ export const MOCK_CAFE_ORDERS: Order[] = [
         ],
       },
       {
-        product_id: 'prod-cafe-5',
+        product_id: 'd2222222-5555-4111-8111-111111111111',
         name: 'Croissant Francés de Almendras',
         base_price: 4400,
         unit_price: 4400,

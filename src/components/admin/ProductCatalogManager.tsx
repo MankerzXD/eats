@@ -16,7 +16,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import { Product, Category, Branch, BranchProduct, ModifierGroup } from '@/types/database';
-import { formatCurrency } from '@/lib/utils/format';
+import { formatCurrency, generateUUID, isValidUUID } from '@/lib/utils/format';
 import { compressProductImage } from '@/lib/utils/compressImage';
 import { createClient } from '@/lib/supabase/client';
 
@@ -66,7 +66,7 @@ export default function ProductCatalogManager({
       return [
         ...prev,
         {
-          id: `bp-${Date.now()}`,
+          id: generateUUID(),
           branch_id: branchId,
           product_id: productId,
           is_visible: updated,
@@ -78,15 +78,17 @@ export default function ProductCatalogManager({
     });
 
     try {
-      const supabase = createClient();
-      await supabase.from('branch_products').upsert(
-        {
-          branch_id: branchId,
-          product_id: productId,
-          is_visible: updated,
-        },
-        { onConflict: 'branch_id,product_id' }
-      );
+      if (isValidUUID(branchId) && isValidUUID(productId)) {
+        const supabase = createClient();
+        await supabase.from('branch_products').upsert(
+          {
+            branch_id: branchId,
+            product_id: productId,
+            is_visible: updated,
+          },
+          { onConflict: 'branch_id,product_id' }
+        );
+      }
     } catch (err) {
       console.warn('Upsert branch product notice:', err);
     }
@@ -106,7 +108,7 @@ export default function ProductCatalogManager({
       return [
         ...prev,
         {
-          id: `bp-${Date.now()}`,
+          id: generateUUID(),
           branch_id: branchId,
           product_id: productId,
           is_visible: true,
@@ -118,15 +120,17 @@ export default function ProductCatalogManager({
     });
 
     try {
-      const supabase = createClient();
-      await supabase.from('branch_products').upsert(
-        {
-          branch_id: branchId,
-          product_id: productId,
-          is_available: updated,
-        },
-        { onConflict: 'branch_id,product_id' }
-      );
+      if (isValidUUID(branchId) && isValidUUID(productId)) {
+        const supabase = createClient();
+        await supabase.from('branch_products').upsert(
+          {
+            branch_id: branchId,
+            product_id: productId,
+            is_available: updated,
+          },
+          { onConflict: 'branch_id,product_id' }
+        );
+      }
     } catch (err) {
       console.warn('Upsert branch product stock notice:', err);
     }
@@ -263,33 +267,33 @@ export default function ProductCatalogManager({
       const supabase = createClient();
       if (editingProduct.id) {
         // Update
-        const { error } = await supabase
-          .from('products')
-          .update({
-            name: editingProduct.name,
-            description: editingProduct.description,
-            base_price: editingProduct.base_price,
-            category_id: editingProduct.category_id,
-            image_url: editingProduct.image_url,
-            modifiers: editingProduct.modifiers || [],
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', editingProduct.id);
-
-        if (!error) {
-          setProducts((prev) =>
-            prev.map((p) =>
-              p.id === editingProduct.id ? ({ ...p, ...editingProduct } as Product) : p
-            )
-          );
+        if (isValidUUID(editingProduct.id)) {
+          await supabase
+            .from('products')
+            .update({
+              name: editingProduct.name,
+              description: editingProduct.description,
+              base_price: editingProduct.base_price,
+              category_id: editingProduct.category_id,
+              image_url: editingProduct.image_url,
+              modifiers: editingProduct.modifiers || [],
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', editingProduct.id);
         }
+
+        setProducts((prev) =>
+          prev.map((p) =>
+            p.id === editingProduct.id ? ({ ...p, ...editingProduct } as Product) : p
+          )
+        );
       } else {
         // Insert
         const newPayload = {
           ...editingProduct,
           business_id: businessId,
         };
-        const { data, error } = await supabase
+        const { data } = await supabase
           .from('products')
           .insert(newPayload)
           .select()
@@ -300,7 +304,7 @@ export default function ProductCatalogManager({
         } else {
           const mockNew: Product = {
             ...newPayload,
-            id: `prod-${Date.now()}`,
+            id: generateUUID(),
             name: newPayload.name || 'Nuevo Producto',
             base_price: newPayload.base_price || 0,
             description: newPayload.description || null,

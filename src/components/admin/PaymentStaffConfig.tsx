@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { CreditCard, Building2, Palette, Shield, UserPlus, Check } from 'lucide-react';
 import { Business, StaffMember } from '@/types/database';
 import { createClient } from '@/lib/supabase/client';
+import { isValidUUID } from '@/lib/utils/format';
 
 interface PaymentStaffConfigProps {
   business: Business;
@@ -35,17 +36,19 @@ export default function PaymentStaffConfig({
     setSavedSuccess(false);
 
     try {
-      const supabase = createClient();
-      await supabase
-        .from('businesses')
-        .update({
-          mp_access_token: mpToken,
-          transfer_alias: alias,
-          transfer_cbu: cbu,
-          accent_color: accentColor,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', business.id);
+      if (isValidUUID(business.id)) {
+        const supabase = createClient();
+        await supabase
+          .from('businesses')
+          .update({
+            mp_access_token: mpToken,
+            transfer_alias: alias,
+            transfer_cbu: cbu,
+            accent_color: accentColor,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', business.id);
+      }
 
       onUpdateBusiness({
         ...business,

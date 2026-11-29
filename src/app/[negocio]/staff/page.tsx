@@ -22,7 +22,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { Order, OrderStatus, Branch } from '@/types/database';
-import { formatCurrency, formatOrderNumber } from '@/lib/utils/format';
+import { formatCurrency, formatOrderNumber, isValidUUID } from '@/lib/utils/format';
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
 import { MOCK_ORDERS, getBusinessData } from '@/lib/mockData';
 import { createClient } from '@/lib/supabase/client';
@@ -180,11 +180,13 @@ function StaffKdsContent() {
     });
 
     try {
-      const supabase = createClient();
-      await supabase
-        .from('orders')
-        .update({ status: nextStatus, updated_at: new Date().toISOString() })
-        .eq('id', order.id);
+      if (isValidUUID(order.id)) {
+        const supabase = createClient();
+        await supabase
+          .from('orders')
+          .update({ status: nextStatus, updated_at: new Date().toISOString() })
+          .eq('id', order.id);
+      }
     } catch (err) {
       console.warn('Update order status error:', err);
     }

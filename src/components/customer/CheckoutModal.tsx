@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { Business, Branch, OrderType, PaymentMethod } from '@/types/database';
-import { formatCurrency } from '@/lib/utils/format';
+import { formatCurrency, generateUUID } from '@/lib/utils/format';
 import { geocodeAddress, GeocodeResult } from '@/lib/utils/geo';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
@@ -262,7 +262,7 @@ export default function CheckoutModal({
 
       // If Supabase not connected or mock mode, generate fallback ID
       if (!createdOrderId) {
-        createdOrderId = `ord-${Date.now()}`;
+        createdOrderId = generateUUID();
         // Store in localStorage for client demo persistence
         try {
           const storedOrders = JSON.parse(localStorage.getItem('mankerz_demo_orders') || '[]');

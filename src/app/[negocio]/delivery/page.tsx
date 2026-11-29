@@ -21,7 +21,7 @@ import {
   Compass,
 } from 'lucide-react';
 import { Order, DeliveryRoute, Branch } from '@/types/database';
-import { formatCurrency, formatOrderNumber } from '@/lib/utils/format';
+import { formatCurrency, formatOrderNumber, generateUUID, isValidUUID } from '@/lib/utils/format';
 import { MOCK_ORDERS, MOCK_BRANCHES, getBusinessData } from '@/lib/mockData';
 import { createClient } from '@/lib/supabase/client';
 import dynamic from 'next/dynamic';
@@ -195,7 +195,7 @@ function DeliveryContent() {
 
       // Create route record in Supabase (or local fallback)
       const newRoute: DeliveryRoute = {
-        id: `route-${Date.now()}`,
+        id: generateUUID(),
         branch_id: branch.id,
         driver_id: 'current-driver',
         status: 'active',
@@ -208,34 +208,38 @@ function DeliveryContent() {
 
       try {
         const supabase = createClient();
-        const { data: dbRoute } = await supabase
-          .from('delivery_routes')
-          .insert({
-            branch_id: branch.id,
-            ordered_order_ids: orderedIds,
-            route_geometry: result.route_geometry,
-            current_stop_index: 0,
-            status: 'active',
-          })
-          .select()
-          .single();
+        if (isValidUUID(branch.id)) {
+          const { data: dbRoute } = await supabase
+            .from('delivery_routes')
+            .insert({
+              branch_id: branch.id,
+              ordered_order_ids: orderedIds,
+              route_geometry: result.route_geometry,
+              current_stop_index: 0,
+              status: 'active',
+            })
+            .select()
+            .single();
 
-        if (dbRoute) {
-          newRoute.id = dbRoute.id;
+          if (dbRoute) {
+            newRoute.id = dbRoute.id;
+          }
         }
 
         // Update all dispatched orders to in_transit with their stop_order
         for (let i = 0; i < orderedIds.length; i++) {
           const ordId = orderedIds[i];
-          await supabase
-            .from('orders')
-            .update({
-              status: 'in_transit',
-              route_id: newRoute.id,
-              stop_order: i,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', ordId);
+          if (isValidUUID(ordId) && isValidUUID(newRoute.id)) {
+            await supabase
+              .from('orders')
+              .update({
+                status: 'in_transit',
+                route_id: newRoute.id,
+                stop_order: i,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', ordId);
+          }
         }
       } catch (sbErr) {
         console.warn('Supabase route persistence notice:', sbErr);
@@ -340,19 +344,23 @@ function DeliveryContent() {
     // Sync to Supabase
     try {
       const supabase = createClient();
-      await supabase
-        .from('orders')
-        .update({ status: 'delivered', updated_at: new Date().toISOString() })
-        .eq('id', order.id);
+      if (isValidUUID(order.id)) {
+        await supabase
+          .from('orders')
+          .update({ status: 'delivered', updated_at: new Date().toISOString() })
+          .eq('id', order.id);
+      }
 
-      await supabase
-        .from('delivery_routes')
-        .update({
-          current_stop_index: nextStopIndex,
-          status: isCompleted ? 'completed' : 'active',
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', activeRoute.id);
+      if (isValidUUID(activeRoute.id)) {
+        await supabase
+          .from('delivery_routes')
+          .update({
+            current_stop_index: nextStopIndex,
+            status: isCompleted ? 'completed' : 'active',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', activeRoute.id);
+      }
     } catch (err) {
       console.warn('Realtime sync delivered notice:', err);
     }
@@ -378,11 +386,13 @@ function DeliveryContent() {
     );
 
     try {
-      const supabase = createClient();
-      await supabase
-        .from('orders')
-        .update({ delivery_notes: issueNote.trim() })
-        .eq('id', issueModalOrder.id);
+      if (isValidUUID(issueModalOrder.id)) {
+        const supabase = createClient();
+        await supabase
+          .from('orders')
+          .update({ delivery_notes: issueNote.trim() })
+          .eq('id', issueModalOrder.id);
+      }
     } catch (err) {
       console.warn('Issue note sync notice:', err);
     }

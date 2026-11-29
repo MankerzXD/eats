@@ -6,6 +6,7 @@ import { Branch } from '@/types/database';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
+import { isValidUUID, generateUUID } from '@/lib/utils/format';
 
 const LocationPickerMap = dynamic(
   () => import('@/components/map/LocationPickerMap'),
@@ -60,53 +61,67 @@ export default function BranchManager({
     try {
       const supabase = createClient();
       if (editingBranch.id) {
-        // Update
-        const { error } = await supabase
-          .from('branches')
-          .update({
-            name: editingBranch.name,
-            address: editingBranch.address,
-            lat: editingBranch.lat,
-            lng: editingBranch.lng,
-            phone: editingBranch.phone,
-            is_active: editingBranch.is_active,
-            enable_delivery: editingBranch.enable_delivery,
-            enable_takeaway: editingBranch.enable_takeaway,
-            enable_dine_in: editingBranch.enable_dine_in,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', editingBranch.id);
+        // Update in Supabase if valid UUID
+        if (isValidUUID(editingBranch.id)) {
+          const { error } = await supabase
+            .from('branches')
+            .update({
+              name: editingBranch.name,
+              address: editingBranch.address,
+              lat: editingBranch.lat,
+              lng: editingBranch.lng,
+              phone: editingBranch.phone,
+              is_active: editingBranch.is_active,
+              enable_delivery: editingBranch.enable_delivery,
+              enable_takeaway: editingBranch.enable_takeaway,
+              enable_dine_in: editingBranch.enable_dine_in,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', editingBranch.id);
 
-        if (!error) {
-          setBranches((prev) => {
-            const next = prev.map((b) => (b.id === editingBranch.id ? ({ ...b, ...editingBranch } as Branch) : b));
-            onUpdateBranches?.(next);
-            return next;
-          });
+          if (error) {
+            console.warn('Supabase branch update notice:', error);
+          }
         }
+
+        setBranches((prev) => {
+          const next = prev.map((b) => (b.id === editingBranch.id ? ({ ...b, ...editingBranch } as Branch) : b));
+          onUpdateBranches?.(next);
+          return next;
+        });
       } else {
         // Insert
         const newBranchPayload = {
           ...editingBranch,
           business_id: businessId,
         };
-        const { data, error } = await supabase
-          .from('branches')
-          .insert(newBranchPayload)
-          .select()
-          .single();
 
-        if (data) {
+        let insertedData: Branch | null = null;
+        if (isValidUUID(businessId)) {
+          const { data, error } = await supabase
+            .from('branches')
+            .insert(newBranchPayload)
+            .select()
+            .single();
+
+          if (data) {
+            insertedData = data;
+          } else if (error) {
+            console.warn('Supabase branch insert fallback notice:', error);
+          }
+        }
+
+        if (insertedData) {
           setBranches((prev) => {
-            const next = [...prev, data];
+            const next = [...prev, insertedData!];
             onUpdateBranches?.(next);
             return next;
           });
         } else {
-          // Mock append
+          // Mock append with valid UUID
           const mockNew = {
             ...newBranchPayload,
-            id: `br-${Date.now()}`,
+            id: generateUUID(),
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           } as Branch;
@@ -132,11 +147,14 @@ export default function BranchManager({
       onUpdateBranches?.(next);
       return next;
     });
-    try {
-      const supabase = createClient();
-      await supabase.from('branches').update({ is_active: updated }).eq('id', branch.id);
-    } catch (err) {
-      console.warn('Update branch status error:', err);
+
+    if (isValidUUID(branch.id)) {
+      try {
+        const supabase = createClient();
+        await supabase.from('branches').update({ is_active: updated }).eq('id', branch.id);
+      } catch (err) {
+        console.warn('Update branch status error:', err);
+      }
     }
   };
 
@@ -146,31 +164,41 @@ export default function BranchManager({
     setDeleteError(null);
 
     try {
-      const supabase = createClient();
-      const { error } = await supabase
-        .from('branches')
-        .delete()
-        .eq('id', branchToDelete.id);
+      // Only invoke Supabase if the ID is a valid database UUID
+      if (isValidUUID(branchToDelete.id)) {
+        const supabase = createClient();
+        const { error } = await supabase
+          .from('branches')
+          .delete()
+          .eq('id', branchToDelete.id);
 
-      if (error) {
-        console.error('Error deleting branch from Supabase:', error);
-        // Error code 23503 is foreign key violation (e.g. orders table ON DELETE RESTRICT)
-        if (
-          error.code === '23503' ||
-          error.message?.includes('violates foreign key') ||
-          error.message?.includes('RESTRICT')
-        ) {
-          setDeleteError(
-            'No se puede borrar este local porque tiene pedidos históricos registrados en el sistema. Para que no reciba nuevos pedidos ni aparezca en la tienda, podés pausarlo / desactivarlo.'
-          );
-          setIsDeleting(false);
-          return;
+        if (error) {
+          console.error('Error deleting branch from Supabase:', error);
+          // Error code 23503 is foreign key violation (e.g. orders table ON DELETE RESTRICT)
+          if (
+            error.code === '23503' ||
+            error.message?.includes('violates foreign key') ||
+            error.message?.includes('RESTRICT')
+          ) {
+            setDeleteError(
+              'No se puede borrar este local porque tiene pedidos históricos registrados en el sistema. Para que no reciba nuevos pedidos ni aparezca en la tienda, podés pausarlo / desactivarlo.'
+            );
+            setIsDeleting(false);
+            return;
+          }
+
+          // If code 22P02 (invalid input syntax for type uuid), it is a mock/legacy id: clean up locally
+          if (error.code === '22P02' || error.message?.includes('invalid input syntax')) {
+            console.warn('Branch was not in DB format, removed locally.');
+          } else {
+            setDeleteError(`Error al borrar la sucursal: ${error.message}`);
+            setIsDeleting(false);
+            return;
+          }
         }
-        setDeleteError(`Error al borrar la sucursal: ${error.message}`);
-        setIsDeleting(false);
-        return;
       }
 
+      // Success or local-only: remove from state
       setBranches((prev) => {
         const next = prev.filter((b) => b.id !== branchToDelete.id);
         onUpdateBranches?.(next);

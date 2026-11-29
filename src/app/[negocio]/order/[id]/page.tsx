@@ -17,7 +17,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { Order, DeliveryRoute, OrderStatus } from '@/types/database';
-import { formatCurrency, formatOrderNumber, formatDate } from '@/lib/utils/format';
+import { formatCurrency, formatOrderNumber, formatDate, isValidUUID } from '@/lib/utils/format';
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
 import dynamic from 'next/dynamic';
 import { MOCK_ORDERS, MOCK_BRANCHES } from '@/lib/mockData';
@@ -76,24 +76,30 @@ function OrderTrackingContent() {
       try {
         const supabase = createClient();
 
-        // 1. Fetch Order from Supabase
-        const { data: orderData } = await supabase
-          .from('orders')
-          .select('*, branch:branches(*), business:businesses(*)')
-          .eq('id', id)
-          .single();
+        // 1. Fetch Order from Supabase if valid UUID
+        let fetchedFromDb = false;
+        if (isValidUUID(id)) {
+          const { data: orderData } = await supabase
+            .from('orders')
+            .select('*, branch:branches(*), business:businesses(*)')
+            .eq('id', id)
+            .single();
 
-        if (orderData) {
-          setOrder(orderData);
-          if (orderData.route_id) {
-            const { data: routeData } = await supabase
-              .from('delivery_routes')
-              .select('*')
-              .eq('id', orderData.route_id)
-              .single();
-            if (routeData) setDeliveryRoute(routeData);
+          if (orderData) {
+            fetchedFromDb = true;
+            setOrder(orderData);
+            if (orderData.route_id && isValidUUID(orderData.route_id)) {
+              const { data: routeData } = await supabase
+                .from('delivery_routes')
+                .select('*')
+                .eq('id', orderData.route_id)
+                .single();
+              if (routeData) setDeliveryRoute(routeData);
+            }
           }
-        } else {
+        }
+
+        if (!fetchedFromDb) {
           // Check local demo orders
           const demoOrders = JSON.parse(localStorage.getItem('mankerz_demo_orders') || '[]');
           const localOrder = demoOrders.find((o: any) => o.id === id);
@@ -113,16 +119,18 @@ function OrderTrackingContent() {
         }
 
         // 2. Realtime listener for Order changes
-        channel = supabase
-          .channel(`order-tracking-${id}`)
-          .on(
-            'postgres_changes',
-            { event: 'UPDATE', schema: 'public', table: 'orders', filter: `id=eq.${id}` },
-            (payload) => {
-              setOrder((prev) => (prev ? { ...prev, ...(payload.new as Order) } : null));
-            }
-          )
-          .subscribe();
+        if (isValidUUID(id)) {
+          channel = supabase
+            .channel(`order-tracking-${id}`)
+            .on(
+              'postgres_changes',
+              { event: 'UPDATE', schema: 'public', table: 'orders', filter: `id=eq.${id}` },
+              (payload) => {
+                setOrder((prev) => (prev ? { ...prev, ...(payload.new as Order) } : null));
+              }
+            )
+            .subscribe();
+        }
       } catch (err) {
         console.warn('Realtime subscription notice, using fallback:', err);
         const fallback = MOCK_ORDERS.find((o) => o.id === id) || MOCK_ORDERS[0];
