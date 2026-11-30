@@ -14,6 +14,15 @@ import {
   Layers,
   Sparkles,
   Utensils,
+  Percent,
+  PauseCircle,
+  PlayCircle,
+  Pause,
+  Play,
+  AlertTriangle,
+  Store,
+  X,
+  RefreshCw,
 } from 'lucide-react';
 import { Product, Category, Branch, BranchProduct, ModifierGroup } from '@/types/database';
 import { formatCurrency, generateUUID, isValidUUID } from '@/lib/utils/format';
@@ -43,6 +52,17 @@ export default function ProductCatalogManager({
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>(branches[0]?.id || '');
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Action Modals State
+  const [discountModalProduct, setDiscountModalProduct] = useState<Product | null>(null);
+  const [discountPercentage, setDiscountPercentage] = useState<number>(15);
+  const [isApplyingDiscount, setIsApplyingDiscount] = useState(false);
+
+  const [pauseModalProduct, setPauseModalProduct] = useState<Product | null>(null);
+  const [isUpdatingPause, setIsUpdatingPause] = useState(false);
+
+  const [deleteModalProduct, setDeleteModalProduct] = useState<Product | null>(null);
+  const [isDeletingProduct, setIsDeletingProduct] = useState(false);
 
   useEffect(() => {
     setProducts(initialProducts);
@@ -340,19 +360,162 @@ export default function ProductCatalogManager({
     }
   };
 
-  const handleDeleteProduct = async (product: Product) => {
-    if (!confirm(`¿Eliminar "${product.name}" del catálogo?`)) return;
-    const next = products.filter((p) => p.id !== product.id);
-    updateProductList(next);
+  const getStoredOriginalPrice = (productId: string): number | null => {
+    if (typeof window === 'undefined') return null;
+    const val = localStorage.getItem(`mankerz_orig_price_${productId}`);
+    return val ? parseFloat(val) : null;
+  };
 
-    if (isValidUUID(product.id)) {
+  const handleOpenDiscountModal = (p: Product) => {
+    setDiscountModalProduct(p);
+    const origPrice = getStoredOriginalPrice(p.id);
+    if (origPrice && origPrice > p.base_price) {
+      const calcPercent = Math.round(((origPrice - p.base_price) / origPrice) * 100);
+      setDiscountPercentage(calcPercent > 0 ? calcPercent : 15);
+    } else {
+      setDiscountPercentage(15);
+    }
+  };
+
+  const handleApplyDiscount = async () => {
+    if (!discountModalProduct) return;
+    const origPrice = getStoredOriginalPrice(discountModalProduct.id);
+    const baseForDiscount = origPrice || discountModalProduct.base_price;
+    const discountAmount = Math.round(baseForDiscount * (discountPercentage / 100));
+    const newPrice = Math.max(1, baseForDiscount - discountAmount);
+
+    setIsApplyingDiscount(true);
+    try {
+      if (isValidUUID(discountModalProduct.id)) {
+        const supabase = createClient();
+        await supabase
+          .from('products')
+          .update({ base_price: newPrice, updated_at: new Date().toISOString() })
+          .eq('id', discountModalProduct.id);
+      }
+
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`mankerz_orig_price_${discountModalProduct.id}`, baseForDiscount.toString());
+      }
+
+      const next = products.map((p) =>
+        p.id === discountModalProduct.id ? { ...p, base_price: newPrice } : p
+      );
+      updateProductList(next);
+      setDiscountModalProduct(null);
+    } catch (err) {
+      console.error('Error applying discount:', err);
+    } finally {
+      setIsApplyingDiscount(false);
+    }
+  };
+
+  const handleRestoreOriginalPrice = async () => {
+    if (!discountModalProduct) return;
+    const origPrice = getStoredOriginalPrice(discountModalProduct.id);
+    if (!origPrice) return;
+
+    setIsApplyingDiscount(true);
+    try {
+      if (isValidUUID(discountModalProduct.id)) {
+        const supabase = createClient();
+        await supabase
+          .from('products')
+          .update({ base_price: origPrice, updated_at: new Date().toISOString() })
+          .eq('id', discountModalProduct.id);
+      }
+
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem(`mankerz_orig_price_${discountModalProduct.id}`);
+      }
+
+      const next = products.map((p) =>
+        p.id === discountModalProduct.id ? { ...p, base_price: origPrice } : p
+      );
+      updateProductList(next);
+      setDiscountModalProduct(null);
+    } catch (err) {
+      console.error('Error restoring price:', err);
+    } finally {
+      setIsApplyingDiscount(false);
+    }
+  };
+
+  const handleSetBranchAvailability = async (
+    productId: string,
+    branchId: string,
+    isAvailable: boolean
+  ) => {
+    setBranchProducts((prev) => {
+      const idx = prev.findIndex((bp) => bp.product_id === productId && bp.branch_id === branchId);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], is_available: isAvailable };
+        return copy;
+      }
+      return [
+        ...prev,
+        {
+          id: generateUUID(),
+          branch_id: branchId,
+          product_id: productId,
+          is_visible: true,
+          is_available: isAvailable,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ];
+    });
+
+    if (isValidUUID(branchId) && isValidUUID(productId)) {
       try {
         const supabase = createClient();
-        await supabase.from('branch_products').delete().eq('product_id', product.id);
-        await supabase.from('products').delete().eq('id', product.id);
+        await supabase.from('branch_products').upsert(
+          {
+            branch_id: branchId,
+            product_id: productId,
+            is_available: isAvailable,
+          },
+          { onConflict: 'branch_id,product_id' }
+        );
       } catch (err) {
-        console.warn('Error deleting product from database:', err);
+        console.warn('Upsert branch product notice:', err);
       }
+    }
+  };
+
+  const handleBulkBranchAvailability = async (productId: string, isAvailable: boolean) => {
+    setIsUpdatingPause(true);
+    try {
+      for (const b of branches) {
+        await handleSetBranchAvailability(productId, b.id, isAvailable);
+      }
+    } finally {
+      setIsUpdatingPause(false);
+    }
+  };
+
+  const handleConfirmDeleteProduct = async () => {
+    if (!deleteModalProduct) return;
+    setIsDeletingProduct(true);
+    try {
+      const next = products.filter((p) => p.id !== deleteModalProduct.id);
+      updateProductList(next);
+
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem(`mankerz_orig_price_${deleteModalProduct.id}`);
+      }
+
+      if (isValidUUID(deleteModalProduct.id)) {
+        const supabase = createClient();
+        await supabase.from('branch_products').delete().eq('product_id', deleteModalProduct.id);
+        await supabase.from('products').delete().eq('id', deleteModalProduct.id);
+      }
+      setDeleteModalProduct(null);
+    } catch (err) {
+      console.error('Error deleting product completely:', err);
+    } finally {
+      setIsDeletingProduct(false);
     }
   };
 
@@ -449,108 +612,190 @@ export default function ProductCatalogManager({
                   </td>
                 </tr>
               ) : (
-                products.map((p) => (
-                  <tr key={p.id} className="hover:bg-zinc-900/40 transition">
-                    {/* Product Info */}
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
-                        <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 flex-shrink-0">
-                          {p.image_url ? (
-                            <Image
-                              src={p.image_url}
-                              alt={p.name}
-                              fill
-                              className="object-cover"
-                              sizes="48px"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-zinc-600">
-                              <Utensils className="w-5 h-5" />
+                products.map((p) => {
+                  const origPrice = getStoredOriginalPrice(p.id);
+                  const hasDiscount = origPrice !== null && origPrice > p.base_price;
+                  const discountPct = hasDiscount ? Math.round(((origPrice - p.base_price) / origPrice) * 100) : 0;
+
+                  const isPausedInAnyBranch = branches.length > 0 && branches.some((b) => {
+                    const bp = getBranchProductState(p.id, b.id);
+                    return !bp.is_available;
+                  });
+                  const isPausedInAllBranches = branches.length > 0 && branches.every((b) => {
+                    const bp = getBranchProductState(p.id, b.id);
+                    return !bp.is_available;
+                  });
+
+                  return (
+                    <tr key={p.id} className="hover:bg-zinc-900/40 transition">
+                      {/* Product Info */}
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3">
+                          <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 flex-shrink-0">
+                            {p.image_url ? (
+                              <Image
+                                src={p.image_url}
+                                alt={p.name}
+                                fill
+                                className="object-cover"
+                                sizes="48px"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                                <Utensils className="w-5 h-5" />
+                              </div>
+                            )}
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-white text-sm block">{p.name}</span>
+                              {hasDiscount && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20 text-[10px] font-bold">
+                                  {discountPct}% OFF
+                                </span>
+                              )}
                             </div>
-                          )}
+                            {p.modifiers && p.modifiers.length > 0 && (
+                              <span className="text-[10px] text-zinc-500 block">
+                                {p.modifiers.length} grupo(s) de modificadores
+                              </span>
+                            )}
+                            {isPausedInAllBranches && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/20 mt-1">
+                                <PauseCircle className="w-3 h-3" /> Pausado en todas las sucursales
+                              </span>
+                            )}
+                            {!isPausedInAllBranches && isPausedInAnyBranch && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-orange-400 bg-orange-500/10 px-2 py-0.5 rounded-full border border-orange-500/20 mt-1">
+                                <PauseCircle className="w-3 h-3" /> Pausado en algunas sucursales
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <div>
-                          <span className="font-bold text-white text-sm block">{p.name}</span>
-                          {p.modifiers && p.modifiers.length > 0 && (
-                            <span className="text-[10px] text-zinc-500">
-                              {p.modifiers.length} grupo(s) de modificadores
+                      </td>
+
+                      {/* Base Price */}
+                      <td className="py-3 px-4 font-mono font-bold text-accent">
+                        <div className="flex flex-col">
+                          <span>{formatCurrency(p.base_price)}</span>
+                          {hasDiscount && (
+                            <span className="text-[10px] text-zinc-500 line-through font-normal">
+                              {formatCurrency(origPrice)}
                             </span>
                           )}
                         </div>
-                      </div>
-                    </td>
+                      </td>
 
-                    {/* Base Price */}
-                    <td className="py-3 px-4 font-mono font-bold text-accent">
-                      {formatCurrency(p.base_price)}
-                    </td>
+                      {/* Category */}
+                      <td className="py-3 px-4 text-zinc-400">
+                        {categories.find((c) => c.id === p.category_id)?.name || 'Sin categoría'}
+                      </td>
 
-                    {/* Category */}
-                    <td className="py-3 px-4 text-zinc-400">
-                      {categories.find((c) => c.id === p.category_id)?.name || 'Sin categoría'}
-                    </td>
+                      {/* Branch Matrix Toggles for each branch */}
+                      {branches.map((b) => {
+                        const state = getBranchProductState(p.id, b.id);
+                        return (
+                          <td key={b.id} className="py-3 px-4 text-center">
+                            <div className="inline-flex items-center gap-2 bg-zinc-900/90 border border-zinc-800 p-1 rounded-xl">
+                              {/* Visibility Toggle */}
+                              <button
+                                type="button"
+                                onClick={() => toggleBranchVisibility(p.id, b.id)}
+                                className={`p-1.5 rounded-lg text-xs transition ${
+                                  state.is_visible
+                                    ? 'text-accent hover:bg-accent/10'
+                                    : 'text-zinc-600 hover:text-zinc-400'
+                                }`}
+                                title={state.is_visible ? 'Visible en menú' : 'Oculto'}
+                              >
+                                {state.is_visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                              </button>
 
-                    {/* Branch Matrix Toggles for each branch */}
-                    {branches.map((b) => {
-                      const state = getBranchProductState(p.id, b.id);
-                      return (
-                        <td key={b.id} className="py-3 px-4 text-center">
-                          <div className="inline-flex items-center gap-2 bg-zinc-900/90 border border-zinc-800 p-1 rounded-xl">
-                            {/* Visibility Toggle */}
-                            <button
-                              type="button"
-                              onClick={() => toggleBranchVisibility(p.id, b.id)}
-                              className={`p-1.5 rounded-lg text-xs transition ${
-                                state.is_visible
-                                  ? 'text-accent hover:bg-accent/10'
-                                  : 'text-zinc-600 hover:text-zinc-400'
-                              }`}
-                              title={state.is_visible ? 'Visible en menú' : 'Oculto'}
-                            >
-                              {state.is_visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                            </button>
+                              {/* Availability Toggle */}
+                              <button
+                                type="button"
+                                onClick={() => toggleBranchAvailability(p.id, b.id)}
+                                className={`p-1.5 rounded-lg text-xs transition ${
+                                  state.is_available
+                                    ? 'text-emerald-400 hover:bg-emerald-500/10'
+                                    : 'text-red-500 hover:bg-red-500/10'
+                                }`}
+                                title={state.is_available ? 'Disponible en stock' : 'Agotado'}
+                              >
+                                {state.is_available ? <CheckCircle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                              </button>
+                            </div>
+                          </td>
+                        );
+                      })}
 
-                            {/* Availability Toggle */}
-                            <button
-                              type="button"
-                              onClick={() => toggleBranchAvailability(p.id, b.id)}
-                              className={`p-1.5 rounded-lg text-xs transition ${
-                                state.is_available
-                                  ? 'text-emerald-400 hover:bg-emerald-500/10'
-                                  : 'text-red-500 hover:bg-red-500/10'
-                              }`}
-                              title={state.is_available ? 'Disponible en stock' : 'Agotado'}
-                            >
-                              {state.is_available ? <CheckCircle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                            </button>
-                          </div>
-                        </td>
-                      );
-                    })}
+                      {/* Actions */}
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {/* 1. Aplicar Descuento (%) */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDiscountModal(p)}
+                            aria-label="Aplicar descuento"
+                            title={hasDiscount ? `Modificar descuento actual (${discountPct}% OFF)` : 'Aplicar descuento (%)'}
+                            className={`p-1.5 rounded-xl transition ${
+                              hasDiscount
+                                ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500/30'
+                                : 'bg-zinc-800 hover:bg-amber-500/20 text-zinc-400 hover:text-amber-400'
+                            }`}
+                          >
+                            <Percent className="w-3.5 h-3.5" />
+                          </button>
 
-                    {/* Actions */}
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => setEditingProduct(p)}
-                          aria-label="Editar producto"
-                          title="Editar producto"
-                          className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteProduct(p)}
-                          aria-label="Eliminar producto"
-                          title="Eliminar producto"
-                          className="p-1.5 rounded-xl bg-zinc-800 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 transition"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          {/* 2. Editar */}
+                          <button
+                            type="button"
+                            onClick={() => setEditingProduct(p)}
+                            aria-label="Editar producto"
+                            title="Editar producto"
+                            className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* 3. Pausar */}
+                          <button
+                            type="button"
+                            onClick={() => setPauseModalProduct(p)}
+                            aria-label="Pausar en sucursal"
+                            title={
+                              isPausedInAllBranches
+                                ? 'Pausado en todas las sucursales'
+                                : isPausedInAnyBranch
+                                ? 'Pausado en algunas sucursales'
+                                : 'Pausar en sucursales'
+                            }
+                            className={`p-1.5 rounded-xl transition ${
+                              isPausedInAllBranches
+                                ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30 hover:bg-rose-500/30'
+                                : isPausedInAnyBranch
+                                ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30 hover:bg-orange-500/30'
+                                : 'bg-zinc-800 hover:bg-orange-500/20 text-zinc-400 hover:text-orange-400'
+                            }`}
+                          >
+                            <PauseCircle className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* 4. Eliminar por completo */}
+                          <button
+                            type="button"
+                            onClick={() => setDeleteModalProduct(p)}
+                            aria-label="Eliminar producto"
+                            title="Eliminar por completo"
+                            className="p-1.5 rounded-xl bg-zinc-800 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -836,6 +1081,393 @@ export default function ProductCatalogManager({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Aplicar Descuento */}
+      {discountModalProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-[#18181B] border border-zinc-800 w-full max-w-md rounded-3xl p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                  <Percent className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Aplicar Descuento</h3>
+                  <p className="text-xs text-zinc-400">Promoción en precio base</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDiscountModalProduct(null)}
+                className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Product Summary */}
+            <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 flex items-center gap-3">
+              <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-zinc-800 flex-shrink-0">
+                {discountModalProduct.image_url ? (
+                  <Image
+                    src={discountModalProduct.image_url}
+                    alt={discountModalProduct.name}
+                    fill
+                    className="object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-zinc-500">
+                    <Utensils className="w-5 h-5" />
+                  </div>
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <h4 className="font-bold text-white text-sm truncate">{discountModalProduct.name}</h4>
+                <p className="text-xs text-zinc-400">
+                  Precio actual:{' '}
+                  <span className="font-mono font-semibold text-white">
+                    {formatCurrency(discountModalProduct.base_price)}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            {/* Stored original price & restore */}
+            {(() => {
+              const storedOrig = getStoredOriginalPrice(discountModalProduct.id);
+              if (storedOrig && storedOrig > discountModalProduct.base_price) {
+                return (
+                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-3 flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-semibold text-amber-300">Precio original guardado</p>
+                      <p className="text-sm font-mono font-bold text-white">{formatCurrency(storedOrig)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isApplyingDiscount}
+                      onClick={handleRestoreOriginalPrice}
+                      className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 rounded-xl transition flex items-center gap-1.5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Restaurar</span>
+                    </button>
+                  </div>
+                );
+              }
+              return null;
+            })()}
+
+            {/* Percentage Quick Selector */}
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-zinc-300 block">
+                Seleccionar Porcentaje de Descuento
+              </label>
+              <div className="grid grid-cols-4 gap-2">
+                {[10, 15, 20, 25, 30, 40, 50].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setDiscountPercentage(pct)}
+                    className={`py-2 text-xs font-bold rounded-xl border transition ${
+                      discountPercentage === pct
+                        ? 'bg-accent text-black border-accent shadow-md shadow-accent/20'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+                <div className="relative">
+                  <input
+                    type="number"
+                    min="1"
+                    max="99"
+                    value={discountPercentage}
+                    onChange={(e) =>
+                      setDiscountPercentage(Math.max(1, Math.min(99, parseInt(e.target.value) || 1)))
+                    }
+                    className="w-full h-full py-2 px-2 bg-zinc-900 border border-zinc-800 rounded-xl text-center text-xs font-bold text-white focus:outline-none focus:border-accent"
+                    placeholder="Otro %"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Live calculation */}
+            {(() => {
+              const storedOrig = getStoredOriginalPrice(discountModalProduct.id);
+              const baseForCalc = storedOrig || discountModalProduct.base_price;
+              const discountAmt = Math.round(baseForCalc * (discountPercentage / 100));
+              const finalPrice = Math.max(1, baseForCalc - discountAmt);
+              return (
+                <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-2">
+                  <div className="flex justify-between text-xs text-zinc-400">
+                    <span>Precio base inicial:</span>
+                    <span className="font-mono font-medium">{formatCurrency(baseForCalc)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs text-amber-400 font-semibold">
+                    <span>Ahorro del cliente (-{discountPercentage}%):</span>
+                    <span className="font-mono">-{formatCurrency(discountAmt)}</span>
+                  </div>
+                  <div className="pt-2 border-t border-zinc-800 flex justify-between items-center">
+                    <span className="text-xs font-bold text-white">Nuevo precio promocional:</span>
+                    <span className="text-base font-extrabold font-mono text-accent">
+                      {formatCurrency(finalPrice)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setDiscountModalProduct(null)}
+                className="px-4 py-2 text-xs text-zinc-400 hover:text-white transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isApplyingDiscount}
+                onClick={handleApplyDiscount}
+                className="px-5 py-2.5 bg-accent hover:bg-accent-hover text-black font-bold text-xs rounded-xl transition shadow-md shadow-accent/20 flex items-center gap-1.5"
+              >
+                <Percent className="w-3.5 h-3.5" />
+                <span>{isApplyingDiscount ? 'Aplicando...' : `Aplicar ${discountPercentage}% OFF`}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Pausar Producto en Sucursal */}
+      {pauseModalProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-[#18181B] border border-zinc-800 w-full max-w-lg rounded-3xl p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-orange-400">
+                  <PauseCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Pausar Producto por Local</h3>
+                  <p className="text-xs text-zinc-400">Control de disponibilidad y stock</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPauseModalProduct(null)}
+                className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 flex items-center gap-3">
+              <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-zinc-800 flex-shrink-0">
+                {pauseModalProduct.image_url ? (
+                  <Image
+                    src={pauseModalProduct.image_url}
+                    alt={pauseModalProduct.name}
+                    fill
+                    className="object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-zinc-500">
+                    <Utensils className="w-5 h-5" />
+                  </div>
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <h4 className="font-bold text-white text-sm truncate">{pauseModalProduct.name}</h4>
+                <p className="text-xs text-zinc-400">
+                  ¿En qué sucursal deseas pausar o reanudar este producto?
+                </p>
+              </div>
+            </div>
+
+            {branches.length === 0 ? (
+              <div className="py-8 text-center bg-zinc-900/50 border border-dashed border-zinc-800 rounded-2xl p-6 space-y-2">
+                <Store className="w-8 h-8 text-zinc-500 mx-auto" />
+                <p className="text-xs font-semibold text-white">No tenés sucursales creadas aún</p>
+                <p className="text-[11px] text-zinc-400 max-w-xs mx-auto">
+                  Para pausar platos por local, primero creá una sucursal en la pestaña &apos;Sucursales&apos;.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {/* Bulk actions */}
+                <div className="flex items-center justify-between pb-1 border-b border-zinc-800/80">
+                  <span className="text-xs font-semibold text-zinc-400">Acción global:</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isUpdatingPause}
+                      onClick={() => handleBulkBranchAvailability(pauseModalProduct.id, false)}
+                      className="px-2.5 py-1 text-[11px] font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg transition"
+                    >
+                      Pausar en todas
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isUpdatingPause}
+                      onClick={() => handleBulkBranchAvailability(pauseModalProduct.id, true)}
+                      className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 rounded-lg transition"
+                    >
+                      Reanudar en todas
+                    </button>
+                  </div>
+                </div>
+
+                {/* Branch list */}
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {branches.map((b) => {
+                    const state = getBranchProductState(pauseModalProduct.id, b.id);
+                    const isAvailable = state.is_available;
+
+                    return (
+                      <div
+                        key={b.id}
+                        className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-xs text-white truncate">{b.name}</span>
+                            {isAvailable ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                Disponible
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/10 text-orange-400 border border-orange-500/20">
+                                Pausado
+                              </span>
+                            )}
+                          </div>
+                          {b.address && (
+                            <p className="text-[11px] text-zinc-500 truncate mt-0.5">{b.address}</p>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSetBranchAvailability(pauseModalProduct.id, b.id, !isAvailable)
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                            isAvailable
+                              ? 'bg-orange-500/20 hover:bg-orange-500/30 text-orange-400 border border-orange-500/30'
+                              : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 border border-emerald-500/30'
+                          }`}
+                        >
+                          {isAvailable ? (
+                            <>
+                              <Pause className="w-3 h-3" />
+                              <span>Pausar</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-3 h-3" />
+                              <span>Reanudar</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setPauseModalProduct(null)}
+                className="px-5 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-xs rounded-xl transition"
+              >
+                Listo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Eliminar Producto por Completo */}
+      {deleteModalProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-[#18181B] border border-zinc-800 w-full max-w-md rounded-3xl p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">¿Eliminar por completo?</h3>
+                  <p className="text-xs text-rose-400 font-semibold">Acción definitiva e irreversible</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteModalProduct(null)}
+                className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-rose-500/10 border border-rose-500/20 rounded-2xl p-4 flex gap-3 text-xs text-rose-300">
+              <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                Estás por eliminar <strong className="text-white">&quot;{deleteModalProduct.name}&quot;</strong>{' '}
+                por completo. Se borrará del catálogo centralizado y de todas las sucursales asociadas. Los clientes no podrán volver a verlo ni pedirlo.
+              </p>
+            </div>
+
+            {/* Product Summary */}
+            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-3.5 flex items-center gap-3">
+              <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-zinc-800 flex-shrink-0">
+                {deleteModalProduct.image_url ? (
+                  <Image
+                    src={deleteModalProduct.image_url}
+                    alt={deleteModalProduct.name}
+                    fill
+                    className="object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-zinc-500">
+                    <Utensils className="w-5 h-5" />
+                  </div>
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <h4 className="font-bold text-white text-sm truncate">{deleteModalProduct.name}</h4>
+                <p className="text-xs font-mono text-accent">
+                  {formatCurrency(deleteModalProduct.base_price)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteModalProduct(null)}
+                className="px-4 py-2 text-xs text-zinc-400 hover:text-white transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingProduct}
+                onClick={handleConfirmDeleteProduct}
+                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl transition shadow-md shadow-rose-600/20 flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isDeletingProduct ? 'Eliminando...' : 'Eliminar por completo'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
