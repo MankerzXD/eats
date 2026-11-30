@@ -38,6 +38,7 @@ import {
   MOCK_PRODUCTS,
   MOCK_BRANCH_PRODUCTS,
   getBusinessData,
+  getDeletedBranchIds,
 } from '@/lib/mockData';
 import { createClient } from '@/lib/supabase/client';
 
@@ -62,10 +63,15 @@ function StorefrontContent() {
 
   // Data states
   const [business, setBusiness] = useState<Business>(initialTenantData.business);
-  const [branches, setBranches] = useState<Branch[]>(initialTenantData.branches);
-  const [selectedBranchId, setSelectedBranchId] = useState<string>(
-    branchParam || initialTenantData.branches[0]?.id || ''
-  );
+  const [branches, setBranches] = useState<Branch[]>(() => {
+    const deleted = getDeletedBranchIds(initialTenantData.business.id, negocio);
+    return (initialTenantData.branches || []).filter((b) => !deleted.includes(b.id));
+  });
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(() => {
+    const deleted = getDeletedBranchIds(initialTenantData.business.id, negocio);
+    const active = (initialTenantData.branches || []).filter((b) => !deleted.includes(b.id));
+    return branchParam || active[0]?.id || '';
+  });
   const [categories, setCategories] = useState<Category[]>(initialTenantData.categories);
   const [products, setProducts] = useState<Product[]>(initialTenantData.products);
   const [branchProducts, setBranchProducts] = useState<BranchProduct[]>(initialTenantData.branchProducts);
@@ -98,6 +104,8 @@ function StorefrontContent() {
           .eq('slug', negocio)
           .single();
 
+        const deletedBranchIds = getDeletedBranchIds(bizData?.id || fallback.business.id, negocio);
+
         if (bizData) {
           setBusiness(bizData);
 
@@ -107,7 +115,7 @@ function StorefrontContent() {
             .eq('business_id', bizData.id)
             .eq('is_active', true);
 
-          const loadedBranches = brData || [];
+          const loadedBranches = (brData || []).filter((b) => !deletedBranchIds.includes(b.id));
           setBranches(loadedBranches);
           if (!branchParam) {
             setSelectedBranchId(loadedBranches.length > 0 ? loadedBranches[0].id : '');
@@ -141,24 +149,27 @@ function StorefrontContent() {
           }
         } else {
           // Use multi-tenant fallback data for this business slug
+          const fallbackBranches = (fallback.branches || []).filter((b) => !deletedBranchIds.includes(b.id));
           setBusiness(fallback.business);
-          setBranches(fallback.branches);
+          setBranches(fallbackBranches);
           setCategories(fallback.categories);
           setProducts(fallback.products);
           setBranchProducts(fallback.branchProducts);
           if (!branchParam) {
-            setSelectedBranchId(fallback.branches.length > 0 ? fallback.branches[0].id : '');
+            setSelectedBranchId(fallbackBranches.length > 0 ? fallbackBranches[0].id : '');
           }
         }
       } catch (err) {
         console.warn('Using mock storefront data:', err);
+        const deletedBranchIds = getDeletedBranchIds(fallback.business.id, negocio);
+        const fallbackBranches = (fallback.branches || []).filter((b) => !deletedBranchIds.includes(b.id));
         setBusiness(fallback.business);
-        setBranches(fallback.branches);
+        setBranches(fallbackBranches);
         setCategories(fallback.categories);
         setProducts(fallback.products);
         setBranchProducts(fallback.branchProducts);
         if (!branchParam) {
-          setSelectedBranchId(fallback.branches.length > 0 ? fallback.branches[0].id : '');
+          setSelectedBranchId(fallbackBranches.length > 0 ? fallbackBranches[0].id : '');
         }
       }
     }

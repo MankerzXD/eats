@@ -733,6 +733,52 @@ export function isDemoSlug(slug?: string | null): boolean {
   return slug === 'mankerz-burger' || slug === 'mankerz-cafe';
 }
 
+export function getDeletedBranchIds(businessId?: string, slug?: string): string[] {
+  if (typeof window === 'undefined') return [];
+  const set = new Set<string>();
+
+  const checkKey = (key: string) => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((id) => {
+            if (typeof id === 'string') set.add(id);
+          });
+        }
+      }
+    } catch (e) {}
+  };
+
+  checkKey('mankerz_all_deleted_branches');
+  checkKey('mankerz_deleted_branches');
+  if (businessId) checkKey(`mankerz_deleted_branches_${businessId}`);
+  if (slug) checkKey(`mankerz_deleted_branches_${slug}`);
+
+  return Array.from(set);
+}
+
+export function recordDeletedBranchId(branchId: string, businessId?: string, slug?: string): void {
+  if (typeof window === 'undefined') return;
+
+  const saveToKey = (key: string) => {
+    try {
+      const raw = localStorage.getItem(key);
+      const list: string[] = raw ? JSON.parse(raw) : [];
+      if (!list.includes(branchId)) {
+        list.push(branchId);
+        localStorage.setItem(key, JSON.stringify(list));
+      }
+    } catch (e) {}
+  };
+
+  saveToKey('mankerz_all_deleted_branches');
+  saveToKey('mankerz_deleted_branches');
+  if (businessId) saveToKey(`mankerz_deleted_branches_${businessId}`);
+  if (slug) saveToKey(`mankerz_deleted_branches_${slug}`);
+}
+
 // Multi-tenant helper to retrieve initial dataset by business slug
 export function getBusinessData(slug: string) {
   if (slug === 'mankerz-cafe') {

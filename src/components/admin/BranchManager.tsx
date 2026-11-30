@@ -22,6 +22,7 @@ import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
 import { getGoogleMapsUrl, geocodeAddress, GeocodeResult } from '@/lib/utils/geo';
 import { isValidUUID, generateUUID } from '@/lib/utils/format';
+import { recordDeletedBranchId, getDeletedBranchIds } from '@/lib/mockData';
 
 const LocationPickerMap = dynamic(
   () => import('@/components/map/LocationPickerMap'),
@@ -37,21 +38,31 @@ const LocationPickerMap = dynamic(
 
 interface BranchManagerProps {
   businessId: string;
+  businessSlug?: string;
   initialBranches: Branch[];
   onUpdateBranches?: (branches: Branch[]) => void;
 }
 
 export default function BranchManager({
   businessId,
+  businessSlug,
   initialBranches,
   onUpdateBranches,
 }: BranchManagerProps) {
-  const [branches, setBranches] = useState<Branch[]>(initialBranches);
+  const [branches, setBranches] = useState<Branch[]>(() => {
+    const deleted = getDeletedBranchIds(businessId, businessSlug);
+    return initialBranches.filter((b) => !deleted.includes(b.id));
+  });
   const [editingBranch, setEditingBranch] = useState<Partial<Branch> | null>(null);
   const [branchToDelete, setBranchToDelete] = useState<Branch | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    const deleted = getDeletedBranchIds(businessId, businessSlug);
+    setBranches(initialBranches.filter((b) => !deleted.includes(b.id)));
+  }, [initialBranches, businessId, businessSlug]);
 
   // Auto-geocoding state
   const [isSearchingAddress, setIsSearchingAddress] = useState(false);
@@ -298,17 +309,8 @@ export default function BranchManager({
         return next;
       });
 
-      // 3. Persist deletion in localStorage so it never resurrects on refresh
-      try {
-        const key = `mankerz_deleted_branches_${businessId}`;
-        const deleted = JSON.parse(localStorage.getItem(key) || '[]');
-        if (!deleted.includes(branchId)) {
-          deleted.push(branchId);
-          localStorage.setItem(key, JSON.stringify(deleted));
-        }
-      } catch (storageErr) {
-        console.warn('Storage notice:', storageErr);
-      }
+      // 3. Persist deletion in localStorage so it never resurrects in admin, staff (KDS), storefront or delivery
+      recordDeletedBranchId(branchId, businessId, businessSlug);
 
       setIsDeleting(false);
       setBranchToDelete(null);

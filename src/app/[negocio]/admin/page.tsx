@@ -16,6 +16,7 @@ import {
   MOCK_PRODUCTS,
   MOCK_BRANCH_PRODUCTS,
   getBusinessData,
+  getDeletedBranchIds,
 } from '@/lib/mockData';
 import { Business, Branch, Category, Product, BranchProduct } from '@/types/database';
 import { createClient } from '@/lib/supabase/client';
@@ -50,10 +51,7 @@ function AdminContent() {
             .select('*')
             .eq('business_id', biz.id);
 
-          const deletedIds = typeof window !== 'undefined'
-            ? JSON.parse(localStorage.getItem(`mankerz_deleted_branches_${biz.id}`) || '[]')
-            : [];
-
+          const deletedIds = getDeletedBranchIds(biz.id, negocio);
           setBranches((br || []).filter((b) => !deletedIds.includes(b.id)));
 
           const { data: cat } = await supabase
@@ -80,9 +78,7 @@ function AdminContent() {
             setBranchProducts([]);
           }
         } else {
-          const deletedIds = typeof window !== 'undefined'
-            ? JSON.parse(localStorage.getItem(`mankerz_deleted_branches_${fallback.business.id}`) || '[]')
-            : [];
+          const deletedIds = getDeletedBranchIds(fallback.business.id, negocio);
           setBusiness(fallback.business);
           setBranches(fallback.branches.filter((b) => !deletedIds.includes(b.id)));
           setCategories(fallback.categories);
@@ -91,9 +87,7 @@ function AdminContent() {
         }
       } catch (err) {
         console.warn('Admin page loaded with mock store data:', err);
-        const deletedIds = typeof window !== 'undefined'
-          ? JSON.parse(localStorage.getItem(`mankerz_deleted_branches_${fallback.business.id}`) || '[]')
-          : [];
+        const deletedIds = getDeletedBranchIds(fallback.business.id, negocio);
         setBusiness(fallback.business);
         setBranches(fallback.branches.filter((b) => !deletedIds.includes(b.id)));
         setCategories(fallback.categories);
@@ -195,6 +189,7 @@ function AdminContent() {
         {activeTab === 'branches' && (
           <BranchManager
             businessId={business.id}
+            businessSlug={negocio}
             initialBranches={branches}
             onUpdateBranches={setBranches}
           />

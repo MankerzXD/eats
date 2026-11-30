@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { Order, DeliveryRoute, Branch } from '@/types/database';
 import { formatCurrency, formatOrderNumber, generateUUID, isValidUUID } from '@/lib/utils/format';
-import { MOCK_ORDERS, MOCK_BRANCHES, getBusinessData, isDemoSlug } from '@/lib/mockData';
+import { MOCK_ORDERS, MOCK_BRANCHES, getBusinessData, isDemoSlug, getDeletedBranchIds } from '@/lib/mockData';
 import { createClient } from '@/lib/supabase/client';
 import dynamic from 'next/dynamic';
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
@@ -83,6 +83,8 @@ function DeliveryContent() {
           .eq('slug', negocio)
           .single();
 
+        const deletedBranchIds = getDeletedBranchIds(biz?.id, negocio);
+
         if (biz) {
           const { data: dbBranches } = await supabase
             .from('branches')
@@ -90,12 +92,16 @@ function DeliveryContent() {
             .eq('business_id', biz.id)
             .order('name', { ascending: true });
 
-          if (dbBranches && dbBranches.length > 0) {
-            setBranches(dbBranches);
+          const loadedBranches = (dbBranches || []).filter((b) => !deletedBranchIds.includes(b.id));
+
+          if (loadedBranches.length > 0) {
+            setBranches(loadedBranches);
             const foundBranch = branchParam
-              ? dbBranches.find((b) => b.id === branchParam) || dbBranches[0]
-              : dbBranches[0];
+              ? loadedBranches.find((b) => b.id === branchParam) || loadedBranches[0]
+              : loadedBranches[0];
             setBranch(foundBranch);
+          } else {
+            setBranches([]);
           }
 
           // Waiting orders for delivery
@@ -107,13 +113,15 @@ function DeliveryContent() {
             .eq('status', 'waiting_delivery')
             .order('created_at', { ascending: true });
 
-          if (ordersData && ordersData.length > 0) {
-            setWaitingOrders(ordersData);
-            setSelectedOrderIds(ordersData.map((o) => o.id));
+          const filteredOrders = (ordersData || []).filter((o) => !deletedBranchIds.includes(o.branch_id));
+
+          if (filteredOrders.length > 0) {
+            setWaitingOrders(filteredOrders);
+            setSelectedOrderIds(filteredOrders.map((o) => o.id));
           } else if (isDemoSlug(negocio)) {
             // Fallback mock waiting orders for demo stores only
             const mockWait = MOCK_ORDERS.filter(
-              (o) => o.order_type === 'delivery' && o.status === 'waiting_delivery'
+              (o) => o.order_type === 'delivery' && o.status === 'waiting_delivery' && !deletedBranchIds.includes(o.branch_id)
             );
             setWaitingOrders(mockWait);
             setSelectedOrderIds(mockWait.map((o) => o.id));
@@ -124,9 +132,10 @@ function DeliveryContent() {
         }
       } catch (err) {
         console.warn('Delivery page using mock data:', err);
+        const deletedBranchIds = getDeletedBranchIds(undefined, negocio);
         if (isDemoSlug(negocio)) {
           const mockWait = MOCK_ORDERS.filter(
-            (o) => o.order_type === 'delivery' && o.status === 'waiting_delivery'
+            (o) => o.order_type === 'delivery' && o.status === 'waiting_delivery' && !deletedBranchIds.includes(o.branch_id)
           );
           setWaitingOrders(mockWait);
           setSelectedOrderIds(mockWait.map((o) => o.id));

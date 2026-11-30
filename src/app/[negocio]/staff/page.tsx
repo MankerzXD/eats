@@ -26,7 +26,7 @@ import {
 import { Order, OrderStatus, Branch } from '@/types/database';
 import { formatCurrency, formatOrderNumber, isValidUUID } from '@/lib/utils/format';
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
-import { MOCK_ORDERS, getBusinessData } from '@/lib/mockData';
+import { MOCK_ORDERS, getBusinessData, getDeletedBranchIds } from '@/lib/mockData';
 import { createClient } from '@/lib/supabase/client';
 
 function StaffKdsContent() {
@@ -36,8 +36,14 @@ function StaffKdsContent() {
   const negocio = (routeParams?.negocio as string) || 'mankerz-burger';
   const tenantData = getBusinessData(negocio);
 
-  const [orders, setOrders] = useState<Order[]>(tenantData.orders);
-  const [branches, setBranches] = useState<Branch[]>(tenantData.branches || []);
+  const [orders, setOrders] = useState<Order[]>(() => {
+    const deletedIds = getDeletedBranchIds(tenantData.business.id, negocio);
+    return (tenantData.orders || []).filter((o) => !deletedIds.includes(o.branch_id));
+  });
+  const [branches, setBranches] = useState<Branch[]>(() => {
+    const deletedIds = getDeletedBranchIds(tenantData.business.id, negocio);
+    return (tenantData.branches || []).filter((b) => !deletedIds.includes(b.id));
+  });
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branchParam || '');
   const [showBranchModal, setShowBranchModal] = useState<boolean>(false);
   const [filterType, setFilterType] = useState<string>('all');
@@ -59,6 +65,10 @@ function StaffKdsContent() {
           .eq('slug', negocio)
           .single();
 
+        const bizId = biz?.id || fallback.business.id;
+        const deletedBranchIds = getDeletedBranchIds(bizId, negocio);
+
+        let validBranches: Branch[] = [];
         if (biz) {
           // Fetch branches for this business
           const { data: dbBranches } = await supabase
@@ -67,27 +77,38 @@ function StaffKdsContent() {
             .eq('business_id', biz.id)
             .order('name', { ascending: true });
 
-          const validBranches = dbBranches || [];
-          setBranches(validBranches);
+          validBranches = (dbBranches || []).filter((b) => !deletedBranchIds.includes(b.id));
+        } else {
+          validBranches = (fallback.branches || []).filter((b) => !deletedBranchIds.includes(b.id));
+        }
 
-          const savedBranch = typeof window !== 'undefined' ? localStorage.getItem(`mankerz_kds_branch_${negocio}`) : null;
+        setBranches(validBranches);
 
-          if (branchParam) {
-            setSelectedBranchId(branchParam);
+        const savedBranch = typeof window !== 'undefined' ? localStorage.getItem(`mankerz_kds_branch_${negocio}`) : null;
+        const isSavedValid = savedBranch && (savedBranch === 'all' || validBranches.some((b) => b.id === savedBranch));
+        const effectiveSavedBranch = isSavedValid ? savedBranch : null;
+
+        if (branchParam && validBranches.some((b) => b.id === branchParam)) {
+          setSelectedBranchId(branchParam);
+          setShowBranchModal(false);
+        } else if (validBranches.length > 1) {
+          if (effectiveSavedBranch) {
+            setSelectedBranchId(effectiveSavedBranch);
             setShowBranchModal(false);
-          } else if (validBranches.length > 1) {
-            if (savedBranch && (savedBranch === 'all' || validBranches.some((b) => b.id === savedBranch))) {
-              setSelectedBranchId(savedBranch);
-            } else {
-              setShowBranchModal(true);
-            }
-          } else if (validBranches.length === 1) {
-            setSelectedBranchId(validBranches[0].id);
           } else {
-            setSelectedBranchId('');
+            setShowBranchModal(true);
           }
+        } else if (validBranches.length === 1) {
+          setSelectedBranchId(validBranches[0].id);
+          setShowBranchModal(false);
+        } else {
+          setSelectedBranchId('');
+          setShowBranchModal(false);
+        }
 
-          // Fetch orders
+        // Fetch orders
+        let validOrders: Order[] = [];
+        if (biz) {
           const { data: dbOrders } = await supabase
             .from('orders')
             .select('*')
@@ -95,26 +116,12 @@ function StaffKdsContent() {
             .in('status', ['pending', 'preparing', 'ready', 'waiting_delivery'])
             .order('created_at', { ascending: true });
 
-          setOrders(dbOrders || []);
+          validOrders = (dbOrders || []).filter((o) => !deletedBranchIds.includes(o.branch_id));
         } else {
-          const validBranches = fallback.branches || [];
-          setBranches(validBranches);
-          setOrders(fallback.orders || []);
-
-          const savedBranch = typeof window !== 'undefined' ? localStorage.getItem(`mankerz_kds_branch_${negocio}`) : null;
-          if (branchParam) {
-            setSelectedBranchId(branchParam);
-            setShowBranchModal(false);
-          } else if (validBranches.length > 1) {
-            if (savedBranch && (savedBranch === 'all' || validBranches.some((b) => b.id === savedBranch))) {
-              setSelectedBranchId(savedBranch);
-            } else {
-              setShowBranchModal(true);
-            }
-          } else if (validBranches.length === 1) {
-            setSelectedBranchId(validBranches[0].id);
-          }
+          validOrders = (fallback.orders || []).filter((o) => !deletedBranchIds.includes(o.branch_id));
         }
+
+        setOrders(validOrders);
 
         // Realtime listener
         channel = supabase
@@ -125,7 +132,9 @@ function StaffKdsContent() {
             (payload) => {
               if (payload.eventType === 'INSERT') {
                 const newOrder = payload.new as Order;
-                setOrders((prev) => [newOrder, ...prev]);
+                if (!deletedBranchIds.includes(newOrder.branch_id)) {
+                  setOrders((prev) => [newOrder, ...prev]);
+                }
               } else if (payload.eventType === 'UPDATE') {
                 const updated = payload.new as Order;
                 setOrders((prev) => {
