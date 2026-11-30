@@ -32,29 +32,39 @@ export default function SignupPage() {
     setErrorMsg(null);
 
     try {
-      const supabase = createClient();
+      // 1. Call server API route with service role to create user without email barrier and insert business
+      const res = await fetch('/api/auth/register-business', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          businessName,
+          slug,
+          email,
+          password,
+        }),
+      });
 
-      // 1. Supabase Auth signup
-      const { data: authData, error: authError } = await supabase.auth.signUp({
+      const result = await res.json();
+      if (!res.ok || result.error) {
+        throw new Error(result.error || 'Error al registrar el negocio.');
+      }
+
+      // 2. Also establish Supabase client-side session so cookies are set in browser
+      const supabase = createClient();
+      await supabase.auth.signInWithPassword({
         email,
         password,
       });
 
-      // 2. Business insertion
-      const newBizSlug = slug || 'mi-negocio';
-      await supabase.from('businesses').insert({
-        name: businessName || 'Mi Restaurante',
-        slug: newBizSlug,
-        owner_id: authData?.user?.id || null,
-        status: 'active',
-        payment_status: 'paid',
-      });
+      const newBizSlug = result.slug || slug || 'mi-negocio';
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('mankerz_user_business_slug', newBizSlug);
+      }
 
-      // Redirect directly to admin
+      // 3. Redirect directly to admin
       router.push(`/${newBizSlug}/admin`);
     } catch (err: any) {
-      console.warn('Signup notice:', err);
-      router.push(`/${slug || 'mankerz-burger'}/admin`);
+      setErrorMsg(err.message || 'Error al registrar el negocio. Verificá los datos.');
     } finally {
       setLoading(false);
     }

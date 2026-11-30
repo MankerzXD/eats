@@ -835,13 +835,21 @@ export default function ProductCatalogManager({
                     required
                     min={0}
                     step={100}
-                    value={editingProduct.base_price || 0}
-                    onChange={(e) =>
+                    value={
+                      editingProduct.base_price === 0
+                        ? ''
+                        : editingProduct.base_price !== undefined && editingProduct.base_price !== null
+                        ? editingProduct.base_price
+                        : ''
+                    }
+                    placeholder="0"
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? 0 : parseFloat(e.target.value);
                       setEditingProduct({
                         ...editingProduct,
-                        base_price: parseFloat(e.target.value) || 0,
-                      })
-                    }
+                        base_price: isNaN(val) ? 0 : val,
+                      });
+                    }}
                     className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-accent"
                   />
                 </div>

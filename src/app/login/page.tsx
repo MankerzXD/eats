@@ -13,7 +13,6 @@ function LoginFormContent() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [businessSlug, setBusinessSlug] = useState('mankerz-burger');
   const [role, setRole] = useState<'owner' | 'staff' | 'driver'>('owner');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -39,26 +38,43 @@ function LoginFormContent() {
     setErrorMsg(null);
 
     try {
+      // 1. Authenticate and resolve business via API route
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, role }),
+      });
+
+      const result = await res.json();
+
+      if (!res.ok || result.error) {
+        throw new Error(result.error || 'Credenciales inválidas.');
+      }
+
+      // 2. Also establish Supabase client-side session so cookies are set in browser
       const supabase = createClient();
-      const { data, error } = await supabase.auth.signInWithPassword({
+      await supabase.auth.signInWithPassword({
         email,
         password,
       });
 
-      if (error) {
-        console.warn('Supabase auth notice (using demo redirect):', error.message);
+      // 3. Store active slug in localStorage
+      const destinationSlug = result.slug || 'mankerz-burger';
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('mankerz_user_business_slug', destinationSlug);
       }
 
-      // Role-based destination redirect
+      // 4. Role-based destination redirect
       if (nextUrl) {
         router.push(nextUrl);
       } else {
-        if (role === 'owner') {
-          router.push(`/${businessSlug}/admin`);
-        } else if (role === 'staff') {
-          router.push(`/${businessSlug}/staff`);
+        const targetRole = role || result.role || 'owner';
+        if (targetRole === 'owner') {
+          router.push(`/${destinationSlug}/admin`);
+        } else if (targetRole === 'staff') {
+          router.push(`/${destinationSlug}/staff`);
         } else {
-          router.push(`/${businessSlug}/delivery`);
+          router.push(`/${destinationSlug}/delivery`);
         }
       }
     } catch (err: any) {
@@ -88,10 +104,10 @@ function LoginFormContent() {
         </div>
       )}
 
-      {/* Quick Demo Role Selector */}
+      {/* Role Selector */}
       <div className="mb-5 space-y-1.5">
         <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block">
-          Acceso Rápido Demo (1 Clic)
+          Ingresar como
         </label>
         <div className="grid grid-cols-3 gap-2">
           <button
@@ -134,20 +150,6 @@ function LoginFormContent() {
       </div>
 
       <form onSubmit={handleLogin} className="space-y-4">
-        <div>
-          <label className="text-xs font-semibold text-zinc-300 block mb-1">
-            Slug del Negocio
-          </label>
-          <input
-            type="text"
-            required
-            value={businessSlug}
-            onChange={(e) => setBusinessSlug(e.target.value)}
-            placeholder="mankerz-burger"
-            className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-accent font-mono"
-          />
-        </div>
-
         <div>
           <label className="text-xs font-semibold text-zinc-300 block mb-1">
             Correo Electrónico

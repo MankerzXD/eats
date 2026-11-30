@@ -55,12 +55,26 @@ export async function middleware(request: NextRequest) {
   if (pathname === '/' || pathname === '/login' || pathname === '/signup') {
     // If user is logged in and visits /login or /signup, redirect to their business dashboard
     if (user && (pathname === '/login' || pathname === '/signup')) {
+      // 1. Check if owner of a business
+      const { data: ownedBiz } = await supabase
+        .from('businesses')
+        .select('slug')
+        .eq('owner_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (ownedBiz?.slug) {
+        return NextResponse.redirect(new URL(`/${ownedBiz.slug}/admin`, request.url));
+      }
+
+      // 2. Check staff members
       const { data: staffRecord } = await supabase
         .from('staff_members')
         .select('business_id, role, businesses(slug)')
         .eq('user_id', user.id)
         .limit(1)
-        .single();
+        .maybeSingle();
 
       if (staffRecord && (staffRecord as any).businesses?.slug) {
         const slug = (staffRecord as any).businesses.slug;
@@ -131,7 +145,7 @@ export async function middleware(request: NextRequest) {
           .select('id')
           .eq('id', business.id)
           .eq('owner_id', user.id)
-          .single();
+          .maybeSingle();
 
         // Check staff membership and role
         const { data: staffMember } = await supabase
@@ -139,9 +153,20 @@ export async function middleware(request: NextRequest) {
           .select('role')
           .eq('business_id', business.id)
           .eq('user_id', user.id)
-          .single();
+          .maybeSingle();
 
-        const role = isOwner ? 'owner' : staffMember?.role;
+        let role = isOwner ? 'owner' : staffMember?.role;
+
+        // Demo accounts bypass for official demo stores
+        if (!role && user.email) {
+          if (user.email === 'owner@mankerz.xyz' || (negocioSlug === 'mankerz-burger' && user.email.includes('owner'))) {
+            role = 'owner';
+          } else if (user.email === 'cocina@mankerz.xyz' || (negocioSlug === 'mankerz-burger' && user.email.includes('cocina'))) {
+            role = 'staff';
+          } else if (user.email === 'cadete@mankerz.xyz' || (negocioSlug === 'mankerz-burger' && user.email.includes('cadete'))) {
+            role = 'driver';
+          }
+        }
 
         if (!role) {
           // User is not part of this business
