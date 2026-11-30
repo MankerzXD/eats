@@ -67,7 +67,7 @@ function StaffKdsContent() {
             .eq('business_id', biz.id)
             .order('name', { ascending: true });
 
-          const validBranches = dbBranches && dbBranches.length > 0 ? dbBranches : (fallback.branches || []);
+          const validBranches = dbBranches || [];
           setBranches(validBranches);
 
           const savedBranch = typeof window !== 'undefined' ? localStorage.getItem(`mankerz_kds_branch_${negocio}`) : null;
@@ -83,6 +83,8 @@ function StaffKdsContent() {
             }
           } else if (validBranches.length === 1) {
             setSelectedBranchId(validBranches[0].id);
+          } else {
+            setSelectedBranchId('');
           }
 
           // Fetch orders
@@ -93,13 +95,11 @@ function StaffKdsContent() {
             .in('status', ['pending', 'preparing', 'ready', 'waiting_delivery'])
             .order('created_at', { ascending: true });
 
-          if (dbOrders && dbOrders.length > 0) {
-            setOrders(dbOrders);
-          }
+          setOrders(dbOrders || []);
         } else {
           const validBranches = fallback.branches || [];
           setBranches(validBranches);
-          setOrders(fallback.orders);
+          setOrders(fallback.orders || []);
 
           const savedBranch = typeof window !== 'undefined' ? localStorage.getItem(`mankerz_kds_branch_${negocio}`) : null;
           if (branchParam) {

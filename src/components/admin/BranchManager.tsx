@@ -340,7 +340,27 @@ export default function BranchManager({
 
       {/* Branches List */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {branches.map((b) => (
+        {branches.length === 0 ? (
+          <div className="col-span-1 md:col-span-2 py-12 text-center bg-[#18181B] border border-dashed border-zinc-800 rounded-3xl p-8 space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto text-zinc-500">
+              <MapPin className="w-5 h-5 text-accent" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-white">No tenés sucursales creadas todavía</p>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Creá tu primera sucursal para activar el mapa de entregas y los canales de venta.
+              </p>
+            </div>
+            <button
+              onClick={handleStartCreate}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-accent hover:bg-accent-hover text-black font-bold text-xs rounded-xl transition shadow-md shadow-accent/20"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Crear Primera Sucursal</span>
+            </button>
+          </div>
+        ) : (
+          branches.map((b) => (
           <div
             key={b.id}
             className="bg-[#18181B] border border-zinc-800 rounded-3xl p-5 space-y-4 shadow-xl relative overflow-hidden"
@@ -444,7 +464,8 @@ export default function BranchManager({
               </span>
             </div>
           </div>
-        ))}
+        ))
+      )}
       </div>
 
       {/* Edit / Create Modal */}

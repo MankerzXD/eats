@@ -54,25 +54,31 @@ function AdminContent() {
             ? JSON.parse(localStorage.getItem(`mankerz_deleted_branches_${biz.id}`) || '[]')
             : [];
 
-          if (br && br.length > 0) {
-            setBranches(br.filter((b) => !deletedIds.includes(b.id)));
-          }
+          setBranches((br || []).filter((b) => !deletedIds.includes(b.id)));
 
           const { data: cat } = await supabase
             .from('categories')
             .select('*')
             .eq('business_id', biz.id)
             .order('sort_order');
-          if (cat && cat.length > 0) setCategories(cat);
+          setCategories(cat || []);
 
           const { data: pr } = await supabase
             .from('products')
             .select('*')
             .eq('business_id', biz.id);
-          if (pr && pr.length > 0) setProducts(pr);
+          setProducts(pr || []);
 
-          const { data: bp } = await supabase.from('branch_products').select('*');
-          if (bp && bp.length > 0) setBranchProducts(bp);
+          const brIds = (br || []).map((b) => b.id);
+          if (brIds.length > 0) {
+            const { data: bp } = await supabase
+              .from('branch_products')
+              .select('*')
+              .in('branch_id', brIds);
+            setBranchProducts(bp || []);
+          } else {
+            setBranchProducts([]);
+          }
         } else {
           const deletedIds = typeof window !== 'undefined'
             ? JSON.parse(localStorage.getItem(`mankerz_deleted_branches_${fallback.business.id}`) || '[]')
@@ -174,6 +180,7 @@ function AdminContent() {
             categories={categories}
             branches={branches}
             initialBranchProducts={branchProducts}
+            onUpdateProducts={setProducts}
           />
         )}
 

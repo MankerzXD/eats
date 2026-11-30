@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { Order, DeliveryRoute, Branch } from '@/types/database';
 import { formatCurrency, formatOrderNumber, generateUUID, isValidUUID } from '@/lib/utils/format';
-import { MOCK_ORDERS, MOCK_BRANCHES, getBusinessData } from '@/lib/mockData';
+import { MOCK_ORDERS, MOCK_BRANCHES, getBusinessData, isDemoSlug } from '@/lib/mockData';
 import { createClient } from '@/lib/supabase/client';
 import dynamic from 'next/dynamic';
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
@@ -110,22 +110,30 @@ function DeliveryContent() {
           if (ordersData && ordersData.length > 0) {
             setWaitingOrders(ordersData);
             setSelectedOrderIds(ordersData.map((o) => o.id));
-          } else {
-            // Fallback mock waiting orders
+          } else if (isDemoSlug(negocio)) {
+            // Fallback mock waiting orders for demo stores only
             const mockWait = MOCK_ORDERS.filter(
               (o) => o.order_type === 'delivery' && o.status === 'waiting_delivery'
             );
             setWaitingOrders(mockWait);
             setSelectedOrderIds(mockWait.map((o) => o.id));
+          } else {
+            setWaitingOrders([]);
+            setSelectedOrderIds([]);
           }
         }
       } catch (err) {
         console.warn('Delivery page using mock data:', err);
-        const mockWait = MOCK_ORDERS.filter(
-          (o) => o.order_type === 'delivery' && o.status === 'waiting_delivery'
-        );
-        setWaitingOrders(mockWait);
-        setSelectedOrderIds(mockWait.map((o) => o.id));
+        if (isDemoSlug(negocio)) {
+          const mockWait = MOCK_ORDERS.filter(
+            (o) => o.order_type === 'delivery' && o.status === 'waiting_delivery'
+          );
+          setWaitingOrders(mockWait);
+          setSelectedOrderIds(mockWait.map((o) => o.id));
+        } else {
+          setWaitingOrders([]);
+          setSelectedOrderIds([]);
+        }
       }
 
       // Check local storage for return trip

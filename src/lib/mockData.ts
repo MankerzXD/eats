@@ -1,4 +1,5 @@
 import { Business, Branch, Category, Product, BranchProduct, Order } from '@/types/database';
+import { generateUUID } from '@/lib/utils/format';
 
 export const MOCK_BUSINESS: Business = {
   id: 'b1111111-1111-1111-1111-111111111111',
@@ -727,6 +728,11 @@ export const MOCK_CAFE_ORDERS: Order[] = [
   },
 ];
 
+export function isDemoSlug(slug?: string | null): boolean {
+  if (!slug) return false;
+  return slug === 'mankerz-burger' || slug === 'mankerz-cafe';
+}
+
 // Multi-tenant helper to retrieve initial dataset by business slug
 export function getBusinessData(slug: string) {
   if (slug === 'mankerz-cafe') {
@@ -740,13 +746,47 @@ export function getBusinessData(slug: string) {
     };
   }
 
-  // Default fallback: Mankerz Burger
+  if (slug === 'mankerz-burger') {
+    return {
+      business: MOCK_BUSINESS,
+      branches: MOCK_BRANCHES,
+      categories: MOCK_CATEGORIES,
+      products: MOCK_PRODUCTS,
+      branchProducts: MOCK_BRANCH_PRODUCTS,
+      orders: MOCK_ORDERS,
+    };
+  }
+
+  // Any custom or newly registered business starts 100% EMPTY for admin/staff to load from scratch!
+  const cleanBusiness: Business = {
+    id: generateUUID(),
+    name: slug
+      ? slug
+          .split('-')
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(' ')
+      : 'Mi Restaurante',
+    slug: slug || 'mi-restaurante',
+    logo_url: null,
+    accent_color: '#FACC15',
+    owner_id: null,
+    status: 'active',
+    subscription_ends_at: new Date(Date.now() + 14 * 86400000).toISOString(),
+    grace_period_ends_at: new Date(Date.now() + 19 * 86400000).toISOString(),
+    payment_status: 'paid',
+    mp_access_token: null,
+    transfer_alias: null,
+    transfer_cbu: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
   return {
-    business: MOCK_BUSINESS,
-    branches: MOCK_BRANCHES,
-    categories: MOCK_CATEGORIES,
-    products: MOCK_PRODUCTS,
-    branchProducts: MOCK_BRANCH_PRODUCTS,
-    orders: MOCK_ORDERS,
+    business: cleanBusiness,
+    branches: [] as Branch[],
+    categories: [] as Category[],
+    products: [] as Product[],
+    branchProducts: [] as BranchProduct[],
+    orders: [] as Order[],
   };
 }

@@ -64,7 +64,7 @@ function StorefrontContent() {
   const [business, setBusiness] = useState<Business>(initialTenantData.business);
   const [branches, setBranches] = useState<Branch[]>(initialTenantData.branches);
   const [selectedBranchId, setSelectedBranchId] = useState<string>(
-    branchParam || initialTenantData.branches[0].id
+    branchParam || initialTenantData.branches[0]?.id || ''
   );
   const [categories, setCategories] = useState<Category[]>(initialTenantData.categories);
   const [products, setProducts] = useState<Product[]>(initialTenantData.products);
@@ -107,11 +107,10 @@ function StorefrontContent() {
             .eq('business_id', bizData.id)
             .eq('is_active', true);
 
-          if (brData && brData.length > 0) {
-            setBranches(brData);
-            if (!branchParam) {
-              setSelectedBranchId(brData[0].id);
-            }
+          const loadedBranches = brData || [];
+          setBranches(loadedBranches);
+          if (!branchParam) {
+            setSelectedBranchId(loadedBranches.length > 0 ? loadedBranches[0].id : '');
           }
 
           const { data: catData } = await supabase
@@ -120,26 +119,25 @@ function StorefrontContent() {
             .eq('business_id', bizData.id)
             .order('sort_order', { ascending: true });
 
-          if (catData && catData.length > 0) {
-            setCategories(catData);
-          }
+          setCategories(catData || []);
 
           const { data: prodData } = await supabase
             .from('products')
             .select('*')
             .eq('business_id', bizData.id);
 
-          if (prodData && prodData.length > 0) {
-            setProducts(prodData);
-          }
+          setProducts(prodData || []);
 
-          const { data: bpData } = await supabase
-            .from('branch_products')
-            .select('*')
-            .eq('branch_id', selectedBranchId);
+          const activeBrId = branchParam || (loadedBranches.length > 0 ? loadedBranches[0].id : selectedBranchId);
+          if (activeBrId) {
+            const { data: bpData } = await supabase
+              .from('branch_products')
+              .select('*')
+              .eq('branch_id', activeBrId);
 
-          if (bpData) {
-            setBranchProducts(bpData);
+            setBranchProducts(bpData || []);
+          } else {
+            setBranchProducts([]);
           }
         } else {
           // Use multi-tenant fallback data for this business slug
@@ -149,7 +147,7 @@ function StorefrontContent() {
           setProducts(fallback.products);
           setBranchProducts(fallback.branchProducts);
           if (!branchParam) {
-            setSelectedBranchId(fallback.branches[0].id);
+            setSelectedBranchId(fallback.branches.length > 0 ? fallback.branches[0].id : '');
           }
         }
       } catch (err) {
@@ -160,7 +158,7 @@ function StorefrontContent() {
         setProducts(fallback.products);
         setBranchProducts(fallback.branchProducts);
         if (!branchParam) {
-          setSelectedBranchId(fallback.branches[0].id);
+          setSelectedBranchId(fallback.branches.length > 0 ? fallback.branches[0].id : '');
         }
       }
     }
@@ -339,68 +337,90 @@ function StorefrontContent() {
 
       {/* Products Grid */}
       <main className="max-w-4xl mx-auto px-4 pt-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {filteredProducts.map((product) => {
-            const isOutOfStock = !product.is_available;
-            return (
-              <div
-                key={product.id}
-                onClick={() => !isOutOfStock && handleOpenProduct(product)}
-                className={`group bg-[#18181B] border border-zinc-800 rounded-3xl p-4 flex gap-4 transition duration-200 shadow-md ${
-                  isOutOfStock
-                    ? 'opacity-60 cursor-not-allowed'
-                    : 'hover:border-zinc-700 hover:bg-[#1c1c20] cursor-pointer'
-                }`}
+        {filteredProducts.length === 0 ? (
+          <div className="text-center py-16 px-4 bg-[#18181B] border border-zinc-800/80 rounded-3xl space-y-3">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-500">
+              <ShoppingBag className="w-6 h-6 text-accent" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">Menú en preparación</h3>
+              <p className="text-xs text-zinc-400 max-w-sm mx-auto mt-1">
+                Este negocio está preparando su catálogo. Pronto vas a poder ver y pedir todos sus platos acá.
+              </p>
+            </div>
+            {business.slug && (
+              <a
+                href={`/${business.slug}/admin`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs font-semibold rounded-xl transition"
               >
-                {/* Product Info */}
-                <div className="flex-1 flex flex-col justify-between">
-                  <div>
-                    <h3 className="font-bold text-white text-base group-hover:text-accent transition">
-                      {product.name}
-                    </h3>
-                    {product.description && (
-                      <p className="text-zinc-400 text-xs mt-1 line-clamp-2 leading-relaxed">
-                        {product.description}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="pt-3 flex items-center justify-between">
-                    <span className="font-extrabold text-accent text-base">
-                      {formatCurrency(product.base_price)}
-                    </span>
-                    {isOutOfStock ? (
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-500/20 text-red-400 border border-red-500/30">
-                        Agotado
-                      </span>
-                    ) : (
-                      <span className="text-xs font-semibold text-zinc-400 group-hover:text-white flex items-center gap-1 transition">
-                        Personalizar +
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Product Image Container */}
-                <div className="relative w-28 h-28 rounded-2xl overflow-hidden bg-zinc-900 border border-zinc-800 flex-shrink-0">
-                  {product.image_url ? (
-                    <Image
-                      src={product.image_url}
-                      alt={product.name}
-                      fill
-                      className="object-cover group-hover:scale-105 transition duration-300"
-                      sizes="112px"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-zinc-600">
-                      <Utensils className="w-8 h-8" />
+                ¿Sos el administrador? Cargar productos
+              </a>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {filteredProducts.map((product) => {
+              const isOutOfStock = !product.is_available;
+              return (
+                <div
+                  key={product.id}
+                  onClick={() => !isOutOfStock && handleOpenProduct(product)}
+                  className={`group bg-[#18181B] border border-zinc-800 rounded-3xl p-4 flex gap-4 transition duration-200 shadow-md ${
+                    isOutOfStock
+                      ? 'opacity-60 cursor-not-allowed'
+                      : 'hover:border-zinc-700 hover:bg-[#1c1c20] cursor-pointer'
+                  }`}
+                >
+                  {/* Product Info */}
+                  <div className="flex-1 flex flex-col justify-between">
+                    <div>
+                      <h3 className="font-bold text-white text-base group-hover:text-accent transition">
+                        {product.name}
+                      </h3>
+                      {product.description && (
+                        <p className="text-zinc-400 text-xs mt-1 line-clamp-2 leading-relaxed">
+                          {product.description}
+                        </p>
+                      )}
                     </div>
-                  )}
+
+                    <div className="pt-3 flex items-center justify-between">
+                      <span className="font-extrabold text-accent text-base">
+                        {formatCurrency(product.base_price)}
+                      </span>
+                      {isOutOfStock ? (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-500/20 text-red-400 border border-red-500/30">
+                          Agotado
+                        </span>
+                      ) : (
+                        <span className="text-xs font-semibold text-zinc-400 group-hover:text-white flex items-center gap-1 transition">
+                          Personalizar +
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Product Image Container */}
+                  <div className="relative w-28 h-28 rounded-2xl overflow-hidden bg-zinc-900 border border-zinc-800 flex-shrink-0">
+                    {product.image_url ? (
+                      <Image
+                        src={product.image_url}
+                        alt={product.name}
+                        fill
+                        className="object-cover group-hover:scale-105 transition duration-300"
+                        sizes="112px"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                        <Utensils className="w-8 h-8" />
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </main>
 
       {/* Branch Selector Modal */}

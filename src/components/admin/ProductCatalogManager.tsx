@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import {
   Plus,
@@ -26,6 +26,7 @@ interface ProductCatalogManagerProps {
   categories: Category[];
   branches: Branch[];
   initialBranchProducts: BranchProduct[];
+  onUpdateProducts?: (products: Product[]) => void;
 }
 
 export default function ProductCatalogManager({
@@ -34,6 +35,7 @@ export default function ProductCatalogManager({
   categories,
   branches,
   initialBranchProducts,
+  onUpdateProducts,
 }: ProductCatalogManagerProps) {
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [branchProducts, setBranchProducts] = useState<BranchProduct[]>(initialBranchProducts);
@@ -41,6 +43,19 @@ export default function ProductCatalogManager({
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>(branches[0]?.id || '');
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    setProducts(initialProducts);
+  }, [initialProducts]);
+
+  useEffect(() => {
+    setBranchProducts(initialBranchProducts);
+  }, [initialBranchProducts]);
+
+  const updateProductList = (next: Product[]) => {
+    setProducts(next);
+    onUpdateProducts?.(next);
+  };
 
   // Filter matrix state
   const getBranchProductState = (productId: string, branchId: string) => {
@@ -282,8 +297,8 @@ export default function ProductCatalogManager({
             .eq('id', editingProduct.id);
         }
 
-        setProducts((prev) =>
-          prev.map((p) =>
+        updateProductList(
+          products.map((p) =>
             p.id === editingProduct.id ? ({ ...p, ...editingProduct } as Product) : p
           )
         );
@@ -300,7 +315,7 @@ export default function ProductCatalogManager({
           .single();
 
         if (data) {
-          setProducts((prev) => [...prev, data]);
+          updateProductList([...products, data]);
         } else {
           const mockNew: Product = {
             ...newPayload,
@@ -314,7 +329,7 @@ export default function ProductCatalogManager({
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           };
-          setProducts((prev) => [...prev, mockNew]);
+          updateProductList([...products, mockNew]);
         }
       }
       setEditingProduct(null);
@@ -322,6 +337,22 @@ export default function ProductCatalogManager({
       console.error('Error saving product:', err);
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleDeleteProduct = async (product: Product) => {
+    if (!confirm(`¿Eliminar "${product.name}" del catálogo?`)) return;
+    const next = products.filter((p) => p.id !== product.id);
+    updateProductList(next);
+
+    if (isValidUUID(product.id)) {
+      try {
+        const supabase = createClient();
+        await supabase.from('branch_products').delete().eq('product_id', product.id);
+        await supabase.from('products').delete().eq('id', product.id);
+      } catch (err) {
+        console.warn('Error deleting product from database:', err);
+      }
     }
   };
 
@@ -385,97 +416,142 @@ export default function ProductCatalogManager({
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/70 text-zinc-300">
-              {products.map((p) => (
-                <tr key={p.id} className="hover:bg-zinc-900/40 transition">
-                  {/* Product Info */}
-                  <td className="py-3 px-4">
-                    <div className="flex items-center gap-3">
-                      <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 flex-shrink-0">
-                        {p.image_url ? (
-                          <Image
-                            src={p.image_url}
-                            alt={p.name}
-                            fill
-                            className="object-cover"
-                            sizes="48px"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-zinc-600">
-                            <Utensils className="w-5 h-5" />
-                          </div>
-                        )}
+              {products.length === 0 ? (
+                <tr>
+                  <td colSpan={branches.length + 4} className="py-14 text-center">
+                    <div className="max-w-sm mx-auto space-y-3">
+                      <div className="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto text-zinc-500">
+                        <Utensils className="w-5 h-5 text-accent" />
                       </div>
                       <div>
-                        <span className="font-bold text-white text-sm block">{p.name}</span>
-                        {p.modifiers && p.modifiers.length > 0 && (
-                          <span className="text-[10px] text-zinc-500">
-                            {p.modifiers.length} grupo(s) de modificadores
-                          </span>
-                        )}
+                        <p className="text-sm font-bold text-white">Tu catálogo está vacío</p>
+                        <p className="text-xs text-zinc-400 mt-0.5">
+                          Aún no cargaste ningún producto en este negocio. Empezá agregando tu primer plato o bebida.
+                        </p>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingProduct({
+                            name: '',
+                            base_price: 0,
+                            description: '',
+                            category_id: categories[0]?.id || '',
+                            modifiers: [],
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent text-black font-bold text-xs hover:bg-accent-hover transition shadow-md shadow-accent/20"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Crear Primer Producto</span>
+                      </button>
                     </div>
                   </td>
-
-                  {/* Base Price */}
-                  <td className="py-3 px-4 font-mono font-bold text-accent">
-                    {formatCurrency(p.base_price)}
-                  </td>
-
-                  {/* Category */}
-                  <td className="py-3 px-4 text-zinc-400">
-                    {categories.find((c) => c.id === p.category_id)?.name || 'Sin categoría'}
-                  </td>
-
-                  {/* Branch Matrix Toggles for each branch */}
-                  {branches.map((b) => {
-                    const state = getBranchProductState(p.id, b.id);
-                    return (
-                      <td key={b.id} className="py-3 px-4 text-center">
-                        <div className="inline-flex items-center gap-2 bg-zinc-900/90 border border-zinc-800 p-1 rounded-xl">
-                          {/* Visibility Toggle */}
-                          <button
-                            type="button"
-                            onClick={() => toggleBranchVisibility(p.id, b.id)}
-                            className={`p-1.5 rounded-lg text-xs transition ${
-                              state.is_visible
-                                ? 'text-accent hover:bg-accent/10'
-                                : 'text-zinc-600 hover:text-zinc-400'
-                            }`}
-                            title={state.is_visible ? 'Visible en menú' : 'Oculto'}
-                          >
-                            {state.is_visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                          </button>
-
-                          {/* Availability Toggle */}
-                          <button
-                            type="button"
-                            onClick={() => toggleBranchAvailability(p.id, b.id)}
-                            className={`p-1.5 rounded-lg text-xs transition ${
-                              state.is_available
-                                ? 'text-emerald-400 hover:bg-emerald-500/10'
-                                : 'text-red-500 hover:bg-red-500/10'
-                            }`}
-                            title={state.is_available ? 'Disponible en stock' : 'Agotado'}
-                          >
-                            {state.is_available ? <CheckCircle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                          </button>
-                        </div>
-                      </td>
-                    );
-                  })}
-
-                  {/* Actions */}
-                  <td className="py-3 px-4 text-right">
-                    <button
-                      onClick={() => setEditingProduct(p)}
-                      aria-label="Editar producto"
-                      className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
                 </tr>
-              ))}
+              ) : (
+                products.map((p) => (
+                  <tr key={p.id} className="hover:bg-zinc-900/40 transition">
+                    {/* Product Info */}
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-3">
+                        <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 flex-shrink-0">
+                          {p.image_url ? (
+                            <Image
+                              src={p.image_url}
+                              alt={p.name}
+                              fill
+                              className="object-cover"
+                              sizes="48px"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                              <Utensils className="w-5 h-5" />
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <span className="font-bold text-white text-sm block">{p.name}</span>
+                          {p.modifiers && p.modifiers.length > 0 && (
+                            <span className="text-[10px] text-zinc-500">
+                              {p.modifiers.length} grupo(s) de modificadores
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Base Price */}
+                    <td className="py-3 px-4 font-mono font-bold text-accent">
+                      {formatCurrency(p.base_price)}
+                    </td>
+
+                    {/* Category */}
+                    <td className="py-3 px-4 text-zinc-400">
+                      {categories.find((c) => c.id === p.category_id)?.name || 'Sin categoría'}
+                    </td>
+
+                    {/* Branch Matrix Toggles for each branch */}
+                    {branches.map((b) => {
+                      const state = getBranchProductState(p.id, b.id);
+                      return (
+                        <td key={b.id} className="py-3 px-4 text-center">
+                          <div className="inline-flex items-center gap-2 bg-zinc-900/90 border border-zinc-800 p-1 rounded-xl">
+                            {/* Visibility Toggle */}
+                            <button
+                              type="button"
+                              onClick={() => toggleBranchVisibility(p.id, b.id)}
+                              className={`p-1.5 rounded-lg text-xs transition ${
+                                state.is_visible
+                                  ? 'text-accent hover:bg-accent/10'
+                                  : 'text-zinc-600 hover:text-zinc-400'
+                              }`}
+                              title={state.is_visible ? 'Visible en menú' : 'Oculto'}
+                            >
+                              {state.is_visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                            </button>
+
+                            {/* Availability Toggle */}
+                            <button
+                              type="button"
+                              onClick={() => toggleBranchAvailability(p.id, b.id)}
+                              className={`p-1.5 rounded-lg text-xs transition ${
+                                state.is_available
+                                  ? 'text-emerald-400 hover:bg-emerald-500/10'
+                                  : 'text-red-500 hover:bg-red-500/10'
+                              }`}
+                              title={state.is_available ? 'Disponible en stock' : 'Agotado'}
+                            >
+                              {state.is_available ? <CheckCircle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
+                        </td>
+                      );
+                    })}
+
+                    {/* Actions */}
+                    <td className="py-3 px-4 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => setEditingProduct(p)}
+                          aria-label="Editar producto"
+                          title="Editar producto"
+                          className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteProduct(p)}
+                          aria-label="Eliminar producto"
+                          title="Eliminar producto"
+                          className="p-1.5 rounded-xl bg-zinc-800 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
