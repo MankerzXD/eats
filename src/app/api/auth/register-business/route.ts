@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { sendWelcomeEmail } from '@/lib/email/resend';
 
 export async function POST(request: NextRequest) {
   try {
@@ -125,6 +126,15 @@ export async function POST(request: NextRequest) {
         { onConflict: 'business_id,user_id' }
       );
     }
+
+    // 4. Send Welcome email via Resend asynchronously
+    sendWelcomeEmail({
+      to: email,
+      businessName,
+      slug: cleanSlug,
+    }).catch((emailErr) => {
+      console.warn('Welcome email notice:', emailErr);
+    });
 
     return NextResponse.json({
       success: true,
