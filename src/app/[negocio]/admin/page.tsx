@@ -198,7 +198,11 @@ function AdminContent() {
         {activeTab === 'qr' && <QRGenerator negocio={negocio} branches={branches} />}
 
         {activeTab === 'settings' && (
-          <PaymentStaffConfig business={business} onUpdateBusiness={setBusiness} />
+          <PaymentStaffConfig
+            business={business}
+            branches={branches}
+            onUpdateBusiness={setBusiness}
+          />
         )}
       </main>
     </div>
