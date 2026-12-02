@@ -98,7 +98,7 @@ export async function middleware(request: NextRequest) {
   const negocioSlug = pathParts[0];
 
   // Reserved non-business paths
-  const reservedPaths = ['login', 'signup', 'auth', 'api', 'admin'];
+  const reservedPaths = ['login', 'signup', 'auth', 'api', 'admin', 'superadmin'];
   if (reservedPaths.includes(negocioSlug)) {
     return response;
   }
@@ -128,6 +128,13 @@ export async function middleware(request: NextRequest) {
           // Block access and redirect to suspended notice
           return NextResponse.redirect(new URL(`/${negocioSlug}/suspended`, request.url));
         }
+      }
+
+      // Check paused status: temporarily pause storefront and operational panels
+      if (business.status === 'paused') {
+        return NextResponse.redirect(
+          new URL(`/${negocioSlug}/suspended?status=paused`, request.url)
+        );
       }
 
       // 2. Protect /admin, /staff, and /delivery
