@@ -7,7 +7,6 @@ import {
   ChefHat,
   Bike,
   Shield,
-  Lock,
   Mail,
   ArrowRight,
   AlertCircle,
@@ -23,6 +22,7 @@ interface OtpMetadata {
   slug: string;
   role: 'owner' | 'staff' | 'driver';
   branchId: string | null;
+  redirectTo: string | null;
   otpLength: number;
 }
 
@@ -33,7 +33,6 @@ function LoginFormContent() {
   const errorParam = searchParams.get('error');
 
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [role, setRole] = useState<'owner' | 'staff' | 'driver'>('owner');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(
@@ -42,13 +41,11 @@ function LoginFormContent() {
       : null
   );
 
-  // OTP flow state (used for Cocina / Cadete)
+  // Unified OTP flow for ALL roles (Dueño, Cocina, Cadete)
   const [otpStep, setOtpStep] = useState<'email' | 'code'>('email');
   const [otpCode, setOtpCode] = useState('');
   const [otpMeta, setOtpMeta] = useState<OtpMetadata | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
-
-  const isOtpRole = role === 'staff' || role === 'driver';
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -66,58 +63,7 @@ function LoginFormContent() {
     setOtpMeta(null);
   };
 
-  // Owner password login
-  const handleOwnerLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setErrorMsg(null);
-
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, role: 'owner' }),
-      });
-
-      const result = await res.json();
-
-      if (!res.ok || result.error) {
-        throw new Error(result.error || 'Credenciales inválidas.');
-      }
-
-      const supabase = createClient();
-      await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-
-      const destinationSlug = result.slug || 'mankerz-burger';
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('mankerz_user_business_slug', destinationSlug);
-      }
-
-      if (nextUrl) {
-        router.push(nextUrl);
-      } else if (result.redirectTo) {
-        router.push(result.redirectTo);
-      } else {
-        const targetRole = result.role || 'owner';
-        if (targetRole === 'owner') {
-          router.push(`/${destinationSlug}/admin`);
-        } else if (targetRole === 'staff') {
-          router.push(`/${destinationSlug}/staff`);
-        } else {
-          router.push(`/${destinationSlug}/delivery`);
-        }
-      }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Error al iniciar sesión');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Step 1 of OTP login: Send OTP via Resend
+  // Step 1: Send OTP via Resend
   const handleSendOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanEmail = email.trim().toLowerCase();
@@ -140,10 +86,11 @@ function LoginFormContent() {
       }
 
       setOtpMeta({
-        businessName: result.businessName,
-        slug: result.slug,
-        role: result.role,
+        businessName: result.businessName || '',
+        slug: result.slug || '',
+        role: result.role || role,
         branchId: result.branchId || null,
+        redirectTo: result.redirectTo || null,
         otpLength: result.otpLength || 8,
       });
       setOtpStep('code');
@@ -156,7 +103,7 @@ function LoginFormContent() {
     }
   };
 
-  // Step 2 of OTP login: Verify OTP with Supabase Auth
+  // Step 2: Verify OTP with Supabase Auth & redirect
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = email.trim().toLowerCase();
@@ -181,16 +128,18 @@ function LoginFormContent() {
         );
       }
 
-      const destinationSlug = otpMeta?.slug || 'mankerz-burger';
+      const destinationSlug = otpMeta?.slug || '';
       const targetRole = otpMeta?.role || role;
       const branchQuery = otpMeta?.branchId ? `?branch=${otpMeta.branchId}` : '';
 
-      if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined' && destinationSlug) {
         localStorage.setItem('mankerz_user_business_slug', destinationSlug);
       }
 
       if (nextUrl) {
         router.push(nextUrl);
+      } else if (otpMeta?.redirectTo) {
+        router.push(otpMeta.redirectTo);
       } else if (targetRole === 'driver') {
         router.push(`/${destinationSlug}/delivery${branchQuery}`);
       } else if (targetRole === 'staff') {
@@ -198,6 +147,7 @@ function LoginFormContent() {
       } else {
         router.push(`/${destinationSlug}/admin`);
       }
+      router.refresh();
     } catch (err: any) {
       setErrorMsg(err.message || 'Error al verificar el código.');
     } finally {
@@ -215,7 +165,9 @@ function LoginFormContent() {
           M
         </span>
         <h1 className="text-2xl font-black text-white tracking-tight">Iniciar Sesión</h1>
-        <p className="text-xs text-zinc-400 mt-1">Acceso a paneles de gestión de Mankerz Eats</p>
+        <p className="text-xs text-zinc-400 mt-1">
+          Acceso rápido sin contraseña mediante código OTP
+        </p>
       </div>
 
       {errorMsg && (
@@ -270,9 +222,16 @@ function LoginFormContent() {
         </div>
       </div>
 
-      {/* OWNER: Email + Password */}
-      {!isOtpRole ? (
-        <form onSubmit={handleOwnerLogin} className="space-y-4">
+      {otpStep === 'email' ? (
+        /* STEP 1: Enter Email to receive OTP */
+        <form onSubmit={handleSendOtp} className="space-y-4">
+          <div className="p-3 bg-zinc-900/90 border border-zinc-800 rounded-2xl text-[11px] text-zinc-400 flex items-start gap-2.5 leading-relaxed">
+            <KeyRound className="w-4 h-4 text-accent flex-shrink-0 mt-0.5" />
+            <span>
+              Ingresá tu correo y te enviaremos un <strong className="text-zinc-200">código OTP de un solo uso</strong> para entrar directo a tu panel.
+            </span>
+          </div>
+
           <div>
             <label className="text-xs font-semibold text-zinc-300 block mb-1">
               Correo Electrónico
@@ -281,62 +240,10 @@ function LoginFormContent() {
               <input
                 type="email"
                 required
+                autoFocus
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="tu@negocio.com"
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-accent"
-              />
-              <Mail className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-zinc-300 block mb-1">
-              Contraseña
-            </label>
-            <div className="relative flex items-center">
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-accent"
-              />
-              <Lock className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3.5 px-4 bg-accent hover:bg-accent-hover text-black font-extrabold text-sm rounded-2xl transition duration-150 shadow-lg shadow-accent/20 flex items-center justify-center gap-2 mt-2 disabled:opacity-50"
-          >
-            <span>{loading ? 'Ingresando...' : 'Ingresar al Panel'}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </form>
-      ) : otpStep === 'email' ? (
-        /* STAFF / DRIVER STEP 1: Enter Email to receive OTP */
-        <form onSubmit={handleSendOtp} className="space-y-4">
-          <div className="p-3 bg-zinc-900/90 border border-zinc-800 rounded-2xl text-[11px] text-zinc-400 flex items-start gap-2.5 leading-relaxed">
-            <KeyRound className="w-4 h-4 text-accent flex-shrink-0 mt-0.5" />
-            <span>
-              <strong className="text-zinc-200">Acceso con Código OTP:</strong> Ingresá el correo que registró el dueño del local y te enviaremos un código temporal al instante.
-            </span>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-zinc-300 block mb-1">
-              Tu Correo Electrónico
-            </label>
-            <div className="relative flex items-center">
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="empleado@correo.com"
+                placeholder="tu@correo.com"
                 className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-accent"
               />
               <Mail className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
@@ -353,7 +260,7 @@ function LoginFormContent() {
           </button>
         </form>
       ) : (
-        /* STAFF / DRIVER STEP 2: Verify OTP code */
+        /* STEP 2: Verify OTP code */
         <form onSubmit={handleVerifyOtp} className="space-y-4">
           <div className="p-3.5 bg-emerald-950/40 border border-emerald-500/30 rounded-2xl text-xs text-emerald-300 space-y-1">
             <div className="flex items-center gap-2 font-bold">
