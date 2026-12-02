@@ -19,6 +19,7 @@ import {
 import { Order, DeliveryRoute, OrderStatus } from '@/types/database';
 import { formatCurrency, formatOrderNumber, formatDate, isValidUUID } from '@/lib/utils/format';
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
+import { saveActiveOrder } from '@/lib/utils/activeOrders';
 import dynamic from 'next/dynamic';
 import { MOCK_ORDERS, MOCK_BRANCHES } from '@/lib/mockData';
 import { createClient } from '@/lib/supabase/client';
@@ -149,6 +150,21 @@ function OrderTrackingContent() {
       }
     };
   }, [id]);
+
+  // Keep storefront minimalist widget synced with this order's latest state
+  useEffect(() => {
+    if (!order?.id || !negocio) return;
+    saveActiveOrder(negocio, {
+      id: order.id,
+      order_number: order.order_number,
+      order_type: order.order_type,
+      table_number: order.table_number || null,
+      status: order.status,
+      total_amount: order.total_amount,
+      created_at: order.created_at,
+      updated_at: order.updated_at || new Date().toISOString(),
+    });
+  }, [negocio, order]);
 
   // Realtime subscription for Delivery Route changes
   useEffect(() => {
@@ -321,11 +337,19 @@ function OrderTrackingContent() {
               <h1 className="text-2xl font-black text-white mt-3 tracking-tight">
                 {order.status === 'delivered'
                   ? '¡Buen provecho! Pedido entregado'
+                  : order.status === 'cancelled'
+                  ? 'Este pedido fue cancelado'
+                  : order.status === 'in_transit'
+                  ? '¡Tu pedido está en camino!'
+                  : order.status === 'waiting_delivery'
+                  ? '¡Listo en cocina! Esperando repartidor'
                   : order.status === 'ready'
                   ? isDineIn
                     ? '¡Listo! Te lo acercamos a tu mesa'
                     : '¡Tu pedido ya está listo para retirar!'
-                  : 'Estamos preparando tu comida'}
+                  : order.status === 'preparing'
+                  ? 'Estamos preparando tu comida'
+                  : '¡Pedido recibido! En breve entra a cocina'}
               </h1>
             </div>
 
@@ -418,7 +442,11 @@ function OrderTrackingContent() {
 
             <div>
               <h2 className="text-xl font-bold text-white">
-                {isDineIn ? `Mesa Asignada: #${order.table_number}` : 'Retiro en Mostrador'}
+                {isDineIn
+                  ? order.table_number
+                    ? `Mesa Asignada: #${order.table_number}`
+                    : 'Consumo en Salón'
+                  : 'Retiro en Mostrador'}
               </h2>
               <div className="text-xs text-zinc-400 max-w-sm mx-auto mt-1">
                 {isDineIn ? (

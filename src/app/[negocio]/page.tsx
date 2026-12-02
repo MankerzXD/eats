@@ -31,6 +31,7 @@ import { useCart } from '@/context/CartContext';
 import ProductModal from '@/components/customer/ProductModal';
 import CheckoutModal from '@/components/customer/CheckoutModal';
 import BottomBar from '@/components/customer/BottomBar';
+import ActiveOrderWidget from '@/components/customer/ActiveOrderWidget';
 import {
   MOCK_BUSINESS,
   MOCK_BRANCHES,
@@ -504,6 +505,9 @@ function StorefrontContent() {
         business={business}
         selectedBranch={currentBranch}
       />
+
+      {/* Minimalist Live Order Status Tracker (Delivery, Retiro y Salón) */}
+      <ActiveOrderWidget businessSlug={negocio} />
 
       {/* Mobile-first Persistent Bottom Bar */}
       <BottomBar onOpenCheckout={() => setIsCheckoutOpen(true)} />

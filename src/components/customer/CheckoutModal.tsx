@@ -21,6 +21,7 @@ import { useCart } from '@/context/CartContext';
 import { Business, Branch, OrderType, PaymentMethod } from '@/types/database';
 import { formatCurrency, generateUUID } from '@/lib/utils/format';
 import { geocodeAddress, GeocodeResult } from '@/lib/utils/geo';
+import { saveActiveOrder } from '@/lib/utils/activeOrders';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
 
@@ -244,21 +245,27 @@ export default function CheckoutModal({
 
       // Try Supabase insert
       let createdOrderId: string | null = null;
+      let createdOrderNumber: number = Math.floor(1000 + Math.random() * 9000);
       try {
         const { data, error } = await supabase
           .from('orders')
           .insert(orderPayload)
-          .select('id')
+          .select('id, order_number')
           .single();
 
         if (error) {
           console.warn('Supabase insert warning, using mock order fallback:', error.message);
         } else if (data?.id) {
           createdOrderId = data.id;
+          if (typeof data.order_number === 'number') {
+            createdOrderNumber = data.order_number;
+          }
         }
       } catch (sbErr) {
         console.warn('Supabase client connection notice:', sbErr);
       }
+
+      const nowIso = new Date().toISOString();
 
       // If Supabase not connected or mock mode, generate fallback ID
       if (!createdOrderId) {
@@ -269,15 +276,27 @@ export default function CheckoutModal({
           storedOrders.unshift({
             ...orderPayload,
             id: createdOrderId,
-            order_number: Math.floor(1000 + Math.random() * 9000),
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
+            order_number: createdOrderNumber,
+            created_at: nowIso,
+            updated_at: nowIso,
           });
           localStorage.setItem('mankerz_demo_orders', JSON.stringify(storedOrders));
         } catch (storageErr) {
           console.warn('Demo storage warning:', storageErr);
         }
       }
+
+      // Persist active order for the minimalist storefront tracker (delivery, takeaway, dine-in)
+      saveActiveOrder(business.slug, {
+        id: createdOrderId,
+        order_number: createdOrderNumber,
+        order_type: orderType,
+        table_number: orderType === 'dine_in' ? tableNumber || null : null,
+        status: 'pending',
+        total_amount: totalAmount,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
 
       clearCart();
       onClose();
