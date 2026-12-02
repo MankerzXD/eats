@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { isSuperAdminEmail } from '@/lib/auth/superadmin';
 
 export async function POST(request: NextRequest) {
   try {
     const { email, password, role = 'owner' } = await request.json();
+    const cleanEmail = String(email || '').trim().toLowerCase();
 
-    if (!email || !password) {
+    if (!cleanEmail || !password) {
       return NextResponse.json(
         { error: 'Por favor ingresá tu correo electrónico y contraseña.' },
         { status: 400 }
@@ -25,35 +27,59 @@ export async function POST(request: NextRequest) {
 
     const supabaseAdmin = createClient(supabaseUrl, serviceKey);
     const supabaseClient = createClient(supabaseUrl, anonKey);
+    const isSuperAdmin = isSuperAdminEmail(cleanEmail);
 
     // 1. Try standard authentication
     let authUser: any = null;
-    const { data: signInData, error: signInError } = await supabaseClient.auth.signInWithPassword({
-      email,
+    const { data: signInData } = await supabaseClient.auth.signInWithPassword({
+      email: cleanEmail,
       password,
     });
 
     if (signInData?.user) {
       authUser = signInData.user;
     } else {
-      // Check if user exists in auth.admin to handle unconfirmed email or password sync
-      const { data: listData } = await supabaseAdmin.auth.admin.listUsers();
+      const { data: listData } = await supabaseAdmin.auth.admin.listUsers({ perPage: 1000 });
       const existingUser = listData?.users?.find(
-        (u) => u.email?.toLowerCase() === email.toLowerCase()
+        (u) => u.email?.toLowerCase() === cleanEmail
       );
 
-      if (existingUser) {
-        // Auto-confirm and update password to the one the user just provided
+      if (isSuperAdmin) {
+        if (existingUser) {
+          // Strict password enforcement for existing Super Admin accounts
+          return NextResponse.json(
+            { error: 'Correo electrónico o contraseña incorrectos.' },
+            { status: 401 }
+          );
+        } else {
+          // First-time initialization of an authorized SaaS owner email
+          const { data: createdSuper, error: createErr } =
+            await supabaseAdmin.auth.admin.createUser({
+              email: cleanEmail,
+              password,
+              email_confirm: true,
+              user_metadata: { is_superadmin: true },
+            });
+          if (createErr || !createdSuper?.user) {
+            return NextResponse.json(
+              { error: createErr?.message || 'No se pudo iniciar sesión.' },
+              { status: 400 }
+            );
+          }
+          authUser = createdSuper.user;
+        }
+      } else if (existingUser) {
+        // Auto-confirm and sync password for regular tenant accounts
         await supabaseAdmin.auth.admin.updateUserById(existingUser.id, {
           password,
           email_confirm: true,
         });
         authUser = existingUser;
       } else {
-        // If this is a demo user account (owner@mankerz.xyz, cocina@, cadete@)
-        if (email.endsWith('@mankerz.xyz') || email.includes('mankerz')) {
+        // Demo user accounts (owner@mankerz.xyz, cocina@, cadete@)
+        if (cleanEmail.endsWith('@mankerz.xyz')) {
           const { data: demoCreated } = await supabaseAdmin.auth.admin.createUser({
-            email,
+            email: cleanEmail,
             password,
             email_confirm: true,
             user_metadata: { role },
@@ -74,11 +100,11 @@ export async function POST(request: NextRequest) {
     const userId = authUser?.id;
 
     // 2. Discover which business belongs to this user
-    let businessSlug = 'mankerz-burger'; // safe demo fallback
+    let businessSlug = 'mankerz-burger';
     let detectedRole = role;
+    let hasOwnedBusiness = false;
 
     if (userId) {
-      // Check if owner of any business
       const { data: ownedBiz } = await supabaseAdmin
         .from('businesses')
         .select('id, slug, name')
@@ -90,8 +116,8 @@ export async function POST(request: NextRequest) {
       if (ownedBiz?.slug) {
         businessSlug = ownedBiz.slug;
         detectedRole = 'owner';
+        hasOwnedBusiness = true;
       } else {
-        // Check staff members
         const { data: staffMember } = await supabaseAdmin
           .from('staff_members')
           .select('business_id, role, businesses(slug, name)')
@@ -106,8 +132,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // If this is a SaaS owner email without a regular tenant store, route directly to /superadmin
+    const redirectTo = isSuperAdmin && !hasOwnedBusiness ? '/superadmin' : null;
+
     return NextResponse.json({
       success: true,
+      isSuperAdmin,
+      redirectTo,
       slug: businessSlug,
       role: detectedRole,
       user: {

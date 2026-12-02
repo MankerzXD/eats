@@ -26,6 +26,7 @@ import { MOCK_ORDERS, MOCK_BRANCHES, getBusinessData, isDemoSlug, getDeletedBran
 import { createClient } from '@/lib/supabase/client';
 import dynamic from 'next/dynamic';
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
+import LogoutButton from '@/components/auth/LogoutButton';
 
 interface ReturnTripState {
   isReturning: boolean;
@@ -432,12 +433,15 @@ function DeliveryContent() {
           </div>
         </div>
 
-        <Link
-          href={`/${negocio}/staff`}
-          className="text-xs text-zinc-400 hover:text-white px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 transition"
-        >
-          KDS Cocina
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/${negocio}/staff`}
+            className="text-xs text-zinc-400 hover:text-white px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 transition"
+          >
+            KDS Cocina
+          </Link>
+          <LogoutButton />
+        </div>
       </header>
 
       <main className="max-w-md mx-auto p-4 space-y-5">

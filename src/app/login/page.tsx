@@ -98,6 +98,8 @@ function LoginFormContent() {
 
       if (nextUrl) {
         router.push(nextUrl);
+      } else if (result.redirectTo) {
+        router.push(result.redirectTo);
       } else {
         const targetRole = result.role || 'owner';
         if (targetRole === 'owner') {

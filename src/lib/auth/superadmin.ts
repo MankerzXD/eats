@@ -1,26 +1,8 @@
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
+import { getAllowedSuperAdminEmails, isSuperAdminEmail } from '@/lib/auth/superadminEmails';
 
-// Default SaaS owner emails (can also be extended via SUPER_ADMIN_EMAILS env var, comma-separated)
-const DEFAULT_SUPER_ADMIN_EMAILS = [
-  'mjsanchez@ucema.edu.ar',
-  'sanchezmanuel397@gmail.com',
-  'sanchezmanueldates@gmail.com',
-];
-
-export function getAllowedSuperAdminEmails(): string[] {
-  const fromEnv = (process.env.SUPER_ADMIN_EMAILS || '')
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-
-  return Array.from(new Set([...DEFAULT_SUPER_ADMIN_EMAILS, ...fromEnv]));
-}
-
-export function isSuperAdminEmail(email?: string | null): boolean {
-  if (!email) return false;
-  return getAllowedSuperAdminEmails().includes(email.trim().toLowerCase());
-}
+export { getAllowedSuperAdminEmails, isSuperAdminEmail };
 
 export function getSupabaseAdmin() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

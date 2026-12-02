@@ -17,6 +17,7 @@ import {
   Building2,
 } from 'lucide-react';
 import { Branch } from '@/types/database';
+import LogoutButton from '@/components/auth/LogoutButton';
 
 interface AdminNavProps {
   negocio: string;
@@ -163,7 +164,7 @@ export default function AdminNav({ negocio, branches = [] }: AdminNavProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <Link
             href={`/${negocio}`}
             target="_blank"
@@ -172,6 +173,7 @@ export default function AdminNav({ negocio, branches = [] }: AdminNavProps) {
             <span>Ver Tienda</span>
             <span>↗</span>
           </Link>
+          <LogoutButton />
         </div>
       </div>
     </nav>

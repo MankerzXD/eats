@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Crown,
   Store,
@@ -19,22 +19,16 @@ import {
   CreditCard,
   CheckCircle2,
   Clock,
-  ShieldAlert,
   Users,
   MapPin,
   Package,
-  LogOut,
-  Mail,
-  Lock,
-  KeyRound,
-  ArrowRight,
   X,
   Loader2,
   Check,
 } from 'lucide-react';
 import { BusinessStatus, BusinessPaymentStatus } from '@/types/database';
 import { formatCurrency } from '@/lib/utils/format';
-import { createClient } from '@/lib/supabase/client';
+import LogoutButton from '@/components/auth/LogoutButton';
 
 interface EnrichedBusiness {
   id: string;
@@ -101,8 +95,9 @@ function formatShortDate(isoDate: string | null): string {
 }
 
 export default function SuperAdminDashboard() {
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
-  const [authState, setAuthState] = useState<'checking' | 'unauthenticated' | 'forbidden' | 'ready'>('checking');
+  const [authReady, setAuthReady] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string>('');
   const [summary, setSummary] = useState<SummaryKPIs | null>(null);
   const [businesses, setBusinesses] = useState<EnrichedBusiness[]>([]);
@@ -129,16 +124,6 @@ export default function SuperAdminDashboard() {
 
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
-  // Super Admin Login Gate State
-  const [loginMethod, setLoginMethod] = useState<'otp' | 'password'>('otp');
-  const [loginEmail, setLoginEmail] = useState('mjsanchez@ucema.edu.ar');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [otpStep, setOtpStep] = useState<'email' | 'code'>('email');
-  const [otpCode, setOtpCode] = useState('');
-  const [otpLength, setOtpLength] = useState(8);
-  const [loginLoading, setLoginLoading] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
-
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
@@ -146,11 +131,11 @@ export default function SuperAdminDashboard() {
       const data = await res.json();
 
       if (res.status === 401) {
-        setAuthState('unauthenticated');
+        router.replace('/login?next=/superadmin');
         return;
       }
       if (res.status === 403) {
-        setAuthState('forbidden');
+        router.replace('/login?error=unauthorized');
         return;
       }
       if (!res.ok) {
@@ -160,97 +145,17 @@ export default function SuperAdminDashboard() {
       setAdminEmail(data.adminEmail || '');
       setSummary(data.summary);
       setBusinesses(data.businesses || []);
-      setAuthState('ready');
+      setAuthReady(true);
     } catch (err: any) {
       setFeedback({ type: 'error', text: err.message || 'Error de conexión.' });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
-
-  // Super Admin OTP Login Step 1
-  const handleSendSuperOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginLoading(true);
-    setLoginError(null);
-    try {
-      const res = await fetch('/api/superadmin/otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: loginEmail.trim().toLowerCase() }),
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        throw new Error(data.error || 'No se pudo enviar el código OTP.');
-      }
-      setOtpLength(data.otpLength || 8);
-      setOtpStep('code');
-      setOtpCode('');
-    } catch (err: any) {
-      setLoginError(err.message || 'Error al enviar código.');
-    } finally {
-      setLoginLoading(false);
-    }
-  };
-
-  // Super Admin OTP Login Step 2
-  const handleVerifySuperOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginLoading(true);
-    setLoginError(null);
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.verifyOtp({
-        email: loginEmail.trim().toLowerCase(),
-        token: otpCode.replace(/\s+/g, '').trim(),
-        type: 'email',
-      });
-      if (error || !data?.session) {
-        throw new Error('Código incorrecto o expirado.');
-      }
-      await fetchData();
-    } catch (err: any) {
-      setLoginError(err.message || 'Error al verificar código.');
-    } finally {
-      setLoginLoading(false);
-    }
-  };
-
-  // Super Admin Password Login
-  const handlePasswordLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginLoading(true);
-    setLoginError(null);
-    try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.signInWithPassword({
-        email: loginEmail.trim().toLowerCase(),
-        password: loginPassword,
-      });
-      if (error) {
-        throw new Error('Correo o contraseña incorrectos.');
-      }
-      await fetchData();
-    } catch (err: any) {
-      setLoginError(err.message || 'Error al iniciar sesión.');
-    } finally {
-      setLoginLoading(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    setAuthState('unauthenticated');
-    setBusinesses([]);
-    setSummary(null);
-    setOtpStep('email');
-    setOtpCode('');
-  };
 
   // Quick Activate / Reactivate
   const handleQuickActivate = async (biz: EnrichedBusiness) => {
@@ -414,202 +319,12 @@ export default function SuperAdminDashboard() {
   }, [businesses, searchQuery, statusFilter, sortBy]);
 
   // Loading Screen
-  if (authState === 'checking' && loading) {
+  if (!authReady) {
     return (
       <div className="min-h-screen bg-[#09090B] flex items-center justify-center text-zinc-400">
         <div className="text-center space-y-3">
           <div className="w-10 h-10 border-2 border-accent border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs">Verificando acceso de Super Admin...</p>
-        </div>
-      </div>
-    );
-  }
-
-  // Protected Login Gate for SaaS Owner
-  if (authState === 'unauthenticated' || authState === 'forbidden') {
-    return (
-      <div className="min-h-screen bg-[#09090B] flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-[#18181B] border border-zinc-800 rounded-3xl p-8 shadow-2xl relative overflow-hidden">
-          <div className="absolute -top-20 -right-20 w-44 h-44 bg-accent/10 rounded-full blur-3xl pointer-events-none" />
-
-          <div className="text-center mb-6">
-            <div className="w-12 h-12 rounded-2xl bg-accent text-black flex items-center justify-center mx-auto mb-3 shadow-lg shadow-accent/20">
-              <Crown className="w-6 h-6" />
-            </div>
-            <h1 className="text-xl font-black text-white tracking-tight">Panel Dueño del SaaS</h1>
-            <p className="text-xs text-zinc-400 mt-1">
-              Control maestro de negocios de Mankerz Eats
-            </p>
-          </div>
-
-          {authState === 'forbidden' && (
-            <div className="mb-4 p-3 bg-rose-950/60 border border-rose-500/40 rounded-2xl text-xs text-rose-300 space-y-2">
-              <div className="flex items-center gap-2 font-semibold">
-                <ShieldAlert className="w-4 h-4 flex-shrink-0" />
-                <span>Tu sesión actual no tiene permisos de Super Admin.</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="text-[11px] underline text-rose-200 hover:text-white"
-              >
-                Cerrar sesión actual e ingresar con tu correo de dueño SaaS
-              </button>
-            </div>
-          )}
-
-          {loginError && (
-            <div className="mb-4 p-3 bg-red-950/60 border border-red-500/40 rounded-2xl text-xs text-red-300 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-              <span>{loginError}</span>
-            </div>
-          )}
-
-          {/* Method Switch */}
-          <div className="grid grid-cols-2 gap-2 mb-5">
-            <button
-              type="button"
-              onClick={() => {
-                setLoginMethod('otp');
-                setOtpStep('email');
-                setLoginError(null);
-              }}
-              className={`py-2 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${
-                loginMethod === 'otp'
-                  ? 'bg-accent/10 border-accent text-accent'
-                  : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
-              }`}
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Código OTP</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setLoginMethod('password');
-                setLoginError(null);
-              }}
-              className={`py-2 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${
-                loginMethod === 'password'
-                  ? 'bg-accent/10 border-accent text-accent'
-                  : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Contraseña</span>
-            </button>
-          </div>
-
-          {loginMethod === 'otp' ? (
-            otpStep === 'email' ? (
-              <form onSubmit={handleSendSuperOtp} className="space-y-4">
-                <div>
-                  <label className="text-xs font-semibold text-zinc-300 block mb-1">
-                    Correo de Dueño SaaS
-                  </label>
-                  <div className="relative flex items-center">
-                    <input
-                      type="email"
-                      required
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-accent"
-                    />
-                    <Mail className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  disabled={loginLoading}
-                  className="w-full py-3 bg-accent hover:bg-accent-hover text-black font-extrabold text-sm rounded-2xl transition flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  <span>{loginLoading ? 'Enviando...' : 'Enviar Código OTP'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleVerifySuperOtp} className="space-y-4">
-                <p className="text-xs text-emerald-300 bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-3">
-                  Código enviado a <strong className="text-white">{loginEmail}</strong>.
-                </p>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  required
-                  autoFocus
-                  maxLength={otpLength}
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))}
-                  placeholder={'•'.repeat(otpLength)}
-                  className="w-full bg-zinc-900 border border-zinc-700 focus:border-accent rounded-2xl px-4 py-3 text-center text-2xl font-mono font-black tracking-[0.35em] text-accent focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={loginLoading || otpCode.length < 6}
-                  className="w-full py-3 bg-accent hover:bg-accent-hover text-black font-extrabold text-sm rounded-2xl transition flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  <span>{loginLoading ? 'Verificando...' : 'Ingresar al Panel'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOtpStep('email')}
-                  className="w-full text-xs text-zinc-400 hover:text-white transition"
-                >
-                  ← Cambiar correo
-                </button>
-              </form>
-            )
-          ) : (
-            <form onSubmit={handlePasswordLogin} className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-zinc-300 block mb-1">
-                  Correo Electrónico
-                </label>
-                <div className="relative flex items-center">
-                  <input
-                    type="email"
-                    required
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-accent"
-                  />
-                  <Mail className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-zinc-300 block mb-1">
-                  Contraseña
-                </label>
-                <div className="relative flex items-center">
-                  <input
-                    type="password"
-                    required
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-accent"
-                  />
-                  <Lock className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
-                </div>
-              </div>
-              <button
-                type="submit"
-                disabled={loginLoading}
-                className="w-full py-3 bg-accent hover:bg-accent-hover text-black font-extrabold text-sm rounded-2xl transition flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                <span>{loginLoading ? 'Ingresando...' : 'Ingresar al Panel'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-          )}
-
-          <div className="mt-6 text-center">
-            <Link href="/" className="text-xs text-zinc-500 hover:text-zinc-300 transition">
-              Volver a Mankerz Eats
-            </Link>
-          </div>
+          <p className="text-xs">Cargando panel...</p>
         </div>
       </div>
     );
@@ -637,19 +352,12 @@ export default function SuperAdminDashboard() {
               type="button"
               onClick={fetchData}
               disabled={loading}
-              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-zinc-300 flex items-center gap-1.5 transition"
+              className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-zinc-300 flex items-center gap-1.5 transition"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-accent' : ''}`} />
               <span>Actualizar</span>
             </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-rose-500/10 border border-zinc-800 hover:border-rose-500/30 text-xs font-semibold text-zinc-400 hover:text-rose-400 flex items-center gap-1.5 transition"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Salir</span>
-            </button>
+            <LogoutButton />
           </div>
         </div>
       </header>

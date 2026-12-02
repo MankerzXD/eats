@@ -28,6 +28,7 @@ import { formatCurrency, formatOrderNumber, isValidUUID } from '@/lib/utils/form
 import { getGoogleMapsUrl } from '@/lib/utils/geo';
 import { MOCK_ORDERS, getBusinessData, getDeletedBranchIds } from '@/lib/mockData';
 import { createClient } from '@/lib/supabase/client';
+import LogoutButton from '@/components/auth/LogoutButton';
 
 function StaffKdsContent() {
   const routeParams = useParams();
@@ -393,6 +394,7 @@ function StaffKdsContent() {
             <Bike className="w-3.5 h-3.5" />
             <span>Vista Delivery</span>
           </Link>
+          <LogoutButton />
         </div>
       </header>
 

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { isSuperAdminEmail } from '@/lib/auth/superadminEmails';
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -51,9 +52,22 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
+  // Protect /superadmin strictly through main /login (no separate login page)
+  if (pathname === '/superadmin' || pathname.startsWith('/superadmin/')) {
+    if (!user) {
+      const loginUrl = new URL('/login', request.url);
+      loginUrl.searchParams.set('next', pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+    if (!isSuperAdminEmail(user.email)) {
+      return NextResponse.redirect(new URL('/login?error=unauthorized', request.url));
+    }
+    return response;
+  }
+
   // Root or auth pages
   if (pathname === '/' || pathname === '/login' || pathname === '/signup') {
-    // If user is logged in and visits /login or /signup, redirect to their business dashboard
+    // If user is logged in and visits /login or /signup, redirect to their dashboard
     if (user && (pathname === '/login' || pathname === '/signup')) {
       // 1. Check if owner of a business
       const { data: ownedBiz } = await supabase
@@ -68,7 +82,12 @@ export async function middleware(request: NextRequest) {
         return NextResponse.redirect(new URL(`/${ownedBiz.slug}/admin`, request.url));
       }
 
-      // 2. Check staff members
+      // 2. Check if SaaS Super Admin (no tenant store -> go straight to /superadmin)
+      if (isSuperAdminEmail(user.email)) {
+        return NextResponse.redirect(new URL('/superadmin', request.url));
+      }
+
+      // 3. Check staff members
       const { data: staffRecord } = await supabase
         .from('staff_members')
         .select('business_id, role, businesses(slug)')
